@@ -10,6 +10,7 @@ interface Props {
   onOpenTool: (tool: ToolDef) => void
   onScreensaver: () => void
   onTheme: (theme: 'dark' | 'matrix' | 'amber') => void
+  onInstall: () => void
 }
 
 type Entry =
@@ -22,7 +23,7 @@ const THEME_ACTIONS = [
   { id: 'theme-amber', label: 'Theme: Amber CRT', theme: 'amber' as const },
 ]
 
-export function CommandPalette({ open, onClose, onOpenTool, onScreensaver, onTheme }: Props) {
+export function CommandPalette({ open, onClose, onOpenTool, onScreensaver, onTheme, onInstall }: Props) {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -30,6 +31,13 @@ export function CommandPalette({ open, onClose, onOpenTool, onScreensaver, onThe
 
   const entries = useMemo<Entry[]>(() => {
     const actions: Entry[] = [
+      {
+        kind: 'action',
+        id: 'install',
+        label: 'Install nullbox on this device (PWA / offline)',
+        hint: 'install',
+        run: onInstall,
+      },
       {
         kind: 'action',
         id: 'sleep',
@@ -55,7 +63,7 @@ export function CommandPalette({ open, onClose, onOpenTool, onScreensaver, onThe
       })),
     ]
     return [...TOOLS.map<Entry>((tool) => ({ kind: 'tool', tool })), ...actions]
-  }, [onScreensaver, onTheme])
+  }, [onScreensaver, onTheme, onInstall])
 
   const results = useMemo(() => {
     const ranked = fuzzyRank(query, entries, (entry) => {

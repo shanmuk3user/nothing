@@ -6,6 +6,7 @@ import { CommandPalette } from './components/CommandPalette'
 import { Terminal } from './components/Terminal'
 import { ScreensaverHost, enterScreensaverFullscreen } from './components/ScreensaverHost'
 import { ToolFrame, toolPath } from './components/ToolFrame'
+import { InstallPanel } from './components/InstallPanel'
 import { TOOL_MAP, TOOLS, type ToolDef } from './registry'
 import { HomeDashboard } from './tools/Home'
 import { navigate, useRoute } from './lib/router'
@@ -18,6 +19,7 @@ export default function App() {
   const { settings, update } = useSettings()
 
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [installOpen, setInstallOpen] = useState(false)
   const [terminalOpen, setTerminalOpen] = useState(false)
   // collapse the file tree by default on narrow screens
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 900)
@@ -145,6 +147,7 @@ export default function App() {
         onOpenPalette={() => setPaletteOpen(true)}
         onScreensaver={() => launchScreensaver()}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onOpenInstall={() => setInstallOpen(true)}
         routeLabel={path.replace('~/nullbox/', '')}
       />
 
@@ -195,10 +198,13 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
+        onInstall={() => setInstallOpen(true)}
         onOpenTool={(tool) => openTool(tool)}
         onScreensaver={() => launchScreensaver()}
         onTheme={(theme) => update('theme', theme)}
       />
+
+      <InstallPanel open={installOpen} onClose={() => setInstallOpen(false)} />
 
       <PaletteHint onOpen={() => setPaletteOpen(true)} toolCount={TOOLS.length} />
 

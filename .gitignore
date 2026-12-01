@@ -1,7 +1,9 @@
 node_modules
 dist
+dist-single
 dist-ssr
 .smoke
+out
 *.local
 .DS_Store
 .env

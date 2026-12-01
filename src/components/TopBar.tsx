@@ -1,16 +1,18 @@
-import { FolderCode, Moon, Search, Settings2, Menu } from 'lucide-react'
+import { Download, FolderCode, Moon, Search, Settings2, Menu } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { THEMES, useSettings, type ThemeName } from '../settings'
+import { InstallButton } from './InstallPanel'
 import { cx } from '../lib/utils'
 
 interface Props {
   onOpenPalette: () => void
   onScreensaver: () => void
   onToggleSidebar: () => void
+  onOpenInstall: () => void
   routeLabel: string
 }
 
-export function TopBar({ onOpenPalette, onScreensaver, onToggleSidebar, routeLabel }: Props) {
+export function TopBar({ onOpenPalette, onScreensaver, onToggleSidebar, onOpenInstall, routeLabel }: Props) {
   const { settings, update } = useSettings()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [clock, setClock] = useState(() => new Date())
@@ -73,6 +75,8 @@ export function TopBar({ onOpenPalette, onScreensaver, onToggleSidebar, routeLab
           <span className="hidden sm:inline">Sleep / Screensaver Now</span>
           <span className="sm:hidden">Sleep</span>
         </button>
+
+        <InstallButton onOpenPanel={onOpenInstall} />
 
         <div className="relative">
           <button
@@ -153,6 +157,16 @@ export function TopBar({ onOpenPalette, onScreensaver, onToggleSidebar, routeLab
                 <span>CRT scanline overlay</span>
                 <input type="checkbox" checked={settings.scanlines} onChange={(e) => update('scanlines', e.target.checked)} />
               </label>
+
+              <button
+                className="btn btn-xs mt-2 w-full justify-center"
+                onClick={() => {
+                  setSettingsOpen(false)
+                  onOpenInstall()
+                }}
+              >
+                <Download size={10} /> install on this device
+              </button>
             </div>
           )}
         </div>

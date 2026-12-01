@@ -15,13 +15,68 @@ QR matrices, ISS telemetry caching — happens on your machine. Pull the network
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # static bundle in dist/ — host it anywhere
-npm run typecheck  # strict TypeScript, zero errors
+npm run dev           # http://localhost:5173
+npm run build         # → dist/          installable PWA (manifest + offline service worker)
+npm run build:single  # → dist-single/index.html   one portable file, runs from file://
+npm run preview       # serve dist/ at http://localhost:4173
 ```
 
-`dist/` is a plain static bundle (`base: './'`), so it works from GitHub Pages, S3, Netlify, an SD card, or `file://`
-via any tiny static server. There is no runtime configuration and no API key to set.
+There is no runtime configuration and no API key to set. See **[Install it on your PC](#install-it-on-your-pc)**.
+
+---
+
+## Install it on your PC
+
+There is nothing to compile at runtime and nothing to sign up for — pick whichever path suits you.
+
+### 1. Install as a desktop app (PWA) — recommended
+
+```bash
+npm install && npm run build      # static bundle in dist/
+npx serve dist                    # or: npm run preview  (http://localhost:4173)
+```
+
+Open it in Chrome / Edge / Brave and click the **⊕ install icon** in the address bar — or use the
+**[ Install app ]** button in the top bar (also in ⚙ settings and the command palette, `Ctrl+K` → “install”).
+You get:
+
+- its own window with no browser chrome, a taskbar / Start-menu / dock icon and jump-list shortcuts
+  (Matrix, Lava Lamp, Notepad, Arcade);
+- a **service worker that precaches every asset**, so the installed app runs with the network completely off;
+- your pins, notes, tabs, high scores and screensaver settings saved in that install.
+
+> Serve the built `dist/` folder from any static host — GitHub Pages, Netlify, Cloudflare Pages, S3, a Raspberry Pi,
+> even a `python3 -m http.server`. HTTPS (or `localhost`) is required for the install prompt and offline cache.
+> Firefox has no PWA installer — use a Chromium browser, or path 2.
+
+### 2. One portable HTML file — no server, no install
+
+```bash
+npm run build:single        # → dist-single/index.html  (~550 kB, everything inlined)
+```
+
+Copy that single file anywhere (desktop, USB stick, network share) and double-click it — it runs from `file://`
+with every tool working. For a window that looks like a real app:
+
+```bash
+# Windows
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --app="file:///C:/nullbox/index.html"
+# macOS
+open -na "Google Chrome" --args --app="file:///Users/you/nullbox/index.html"
+# Linux
+google-chrome --app="file:///home/you/nullbox/index.html"
+```
+
+Right-click that shortcut → pin to taskbar / add to Start menu. (The in-app **Install** panel shows these commands
+for your current URL, with copy buttons.)
+
+### 3. Develop locally
+
+```bash
+npm run dev        # http://localhost:5173 with HMR
+npm run typecheck  # strict TS, zero errors
+npm run icons      # regenerate the PNG app icons from public/icon.svg
+```
 
 ---
 
@@ -160,6 +215,8 @@ Ids: `matrix`, `dvd`, `life`, `lava`, `bsod`, `clock`, `notepad`, `passwords`, `
 ## Architecture
 
 ```
+├ public/                icon.svg → generated PNG icons, manifest.webmanifest, sw.js (built)
+├ scripts/               generate-icons.mjs (pure-Node PNG encoder) · build-single.mjs
 src/
 ├ index.css            design tokens + 3 themes + component layer
 ├ settings.tsx         theme / default screensaver / idle / scanlines (persisted)
@@ -168,7 +225,7 @@ src/
 ├ components/          TopBar · Sidebar · CommandPalette · Terminal · StatusBar · ToolFrame
 │                      ScreensaverHost · controls.tsx (Section/Row/Slider/Segmented/Stat…)
 ├ lib/                 router · hooks(localStorage, rAF, hi-dpi canvas) · fullscreen
-│                      fuzzy matcher · audio engine · crypto/entropy · utils
+│                      fuzzy matcher · audio engine · crypto/entropy · install/PWA · utils
 └ tools/               screensavers/ · dev/ · media/ · space/ · Home.tsx
 ```
 
@@ -177,6 +234,9 @@ src/
 - Persistence is a tiny `useLocalStorage` hook (namespaced keys, same-tab sync via a custom event) — no state library.
 - Animation loops read live settings through refs, so sliders and palettes apply without restarting the render loop.
 - Themes are CSS custom properties (`dark`, `matrix`, `amber`) applied via `data-theme` on `<html>`.
+- The offline service worker and the icon PNGs are generated at **build** time (no native tooling): a small Vite
+  plugin walks `dist/`, writes a versioned `sw.js` precache list, and `scripts/generate-icons.mjs` rasterises the SVG
+  with a hand-rolled PNG encoder.
 
 ## Privacy
 
