@@ -1,0 +1,17 @@
+{
+  "name": "nullbox://os — dev IDE & screensaver suite",
+  "short_name": "nullbox",
+  "description": "A 100% client-side developer IDE-styled utility OS and screensaver suite. Zero backend, zero uploads, ad-free.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%230d1117'/%3E%3Cpath d='M54 60l36 36-36 36' stroke='%2339d353' stroke-width='15' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M102 132h42' stroke='%2358a6ff' stroke-width='15' stroke-linecap='round'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
