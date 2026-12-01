@@ -1,0 +1,40 @@
+   _   _       _ _     _                 
+  | \ | |_   _| | |__ | |__   _____  __  
+  |  \| | | | | | '_ \| '_ \ / _ \ \/ /  
+  | |\  | |_| | | |_) | |_) | (_) >  <   
+  |_| \_|\__,_|_|_.__/|_.__/ \___/_/\_\  
+
+  nullbox://os  —  100% client-side dev IDE & screensaver suite
+  ------------------------------------------------------------------
+
+  18 modules. Zero backend. Zero uploads. Ad-free.
+
+  SCREENSAVERS      matrix rain · DVD bounce · game of life · lava lamp
+                    BSOD prank · flip clock
+  SECURITY & DEV    code notepad + sandbox · password entropy
+                    email header/SPF/DMARC · JSON·diff·regex · LLM tokens
+  MEDIA & AUDIO     drum machine + synth · audio visualizer
+                    ASCII/braille studio · image compressor + QR
+  SPACE & RETRO     ISS telemetry + world clock · snake · block drop
+
+  SHORTCUTS
+  ---------
+  Ctrl+K            command palette (fuzzy search every tool)
+  Ctrl+`            terminal drawer
+  Ctrl+Tab          next tool        Ctrl+1..9   jump to tool
+  Ctrl+F            fullscreen       Ctrl+S      save the page as .html
+  F5                reload           F11         OS-level fullscreen
+  Esc               leave a screensaver
+
+  WALLPAPER / SCREENSAVER MODE
+  ----------------------------
+  Every screensaver has a borderless route, e.g.  #/wall/matrix
+  Use it with Lively Wallpaper / Wallpaper Engine, or the
+  "Screensaver" option in this app's menu.
+
+  Everything you type, paste or play stays inside this window.
+  The only network request the app can make is the optional ISS
+  telemetry feed, which falls back to a local simulation offline.
+
+  Made with React + TypeScript + Tailwind, bundled into one HTML file.
+  MIT licensed.

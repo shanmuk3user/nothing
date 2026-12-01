@@ -1,0 +1,78 @@
+@echo off
+REM ===========================================================================
+REM  verify-nullbox.cmd — run this on a Windows machine to prove the build works
+REM
+REM  It exercises everything that can be checked without a human clicking:
+REM    · nullbox.exe /selftest      resources extract, files write, links,
+REM                                 registry round-trip
+REM    · nullbox-setup.exe /S       unattended install into the real location
+REM    · the installed tree, shortcuts and uninstall registry key
+REM    · nullbox.exe /uninstall     removal (silently confirmed) and clean-up
+REM
+REM  Usage: double-click it, or run it from a terminal next to the two EXEs.
+REM ===========================================================================
+setlocal EnableDelayedExpansion
+cd /d "%~dp0"
+
+set "TEMP_DIR=%TEMP%\nullbox-verify"
+set "INSTALL_DIR=%LOCALAPPDATA%\Programs\nullbox"
+set FAILED=0
+
+echo.
+echo   nullbox build verification
+echo   --------------------------
+
+if not exist "nullbox.exe"        ( echo   x nullbox.exe not found        & set FAILED=1 & goto :summary )
+if not exist "nullbox-setup.exe"  ( echo   x nullbox-setup.exe not found  & set FAILED=1 & goto :summary )
+
+echo.
+echo   1/4  nullbox.exe /selftest "%TEMP_DIR%"
+del /q /s "%TEMP_DIR%" >nul 2>&1
+"nullbox.exe" /selftest "%TEMP_DIR%"
+if errorlevel 1 ( echo   x selftest failed & set FAILED=1 ) else ( echo   ok selftest passed )
+
+echo.
+echo   2/4  nullbox-setup.exe /S   (unattended install)
+"nullbox-setup.exe" /S
+if errorlevel 1 ( echo   x silent install failed & set FAILED=1 )
+
+echo.
+echo   3/4  checking the installed tree
+call :expect_file "%INSTALL_DIR%\nullbox.exe"
+call :expect_file "%INSTALL_DIR%\nullbox.html"
+call :expect_file "%INSTALL_DIR%\README.txt"
+call :expect_file "%USERPROFILE%\Desktop\nullbox.lnk"
+reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\nullbox" /v UninstallString >nul 2>&1
+if errorlevel 1 ( echo   x uninstall registry entry missing & set FAILED=1 ) else ( echo   ok uninstall entry present )
+
+echo.
+echo   4/4  nullbox.exe /uninstall   (removal)
+"%INSTALL_DIR%\nullbox.exe" /uninstall
+ping -n 4 127.0.0.1 >nul
+if exist "%INSTALL_DIR%" ( echo   x install folder still present & set FAILED=1 ) else ( echo   ok install folder removed )
+reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\nullbox" >nul 2>&1
+if not errorlevel 1 ( echo   x uninstall registry entry still present & set FAILED=1 ) else ( echo   ok uninstall entry removed )
+if exist "%USERPROFILE%\Desktop\nullbox.lnk" ( echo   x desktop shortcut still present & set FAILED=1 ) else ( echo   ok desktop shortcut removed )
+
+:summary
+echo.
+if "%FAILED%"=="0" (
+  echo   all checks passed. A log was written next to this script.
+  echo   passed> "%~dp0verify-result.txt"
+) else (
+  echo   one or more checks failed — see above.
+  echo   failed> "%~dp0verify-result.txt"
+)
+echo.
+pause
+endlocal
+exit /b %FAILED%
+
+:expect_file
+if exist "%~1" (
+  echo   ok %~1
+) else (
+  echo   x missing: %~1
+  set FAILED=1
+)
+exit /b 0

@@ -206,18 +206,34 @@ function renderIcon(size, { maskable = false } = {}) {
 }
 
 const targets = [
+  ['favicon-16.png', 16, {}],
+  ['icon-24.png', 24, {}],
+  ['favicon-32.png', 32, {}],
+  ['icon-48.png', 48, {}],
+  ['icon-64.png', 64, {}],
+  ['icon-128.png', 128, {}],
   ['icon-192.png', 192, {}],
   ['icon-512.png', 512, {}],
   ['icon-maskable-512.png', 512, { maskable: true }],
   ['apple-touch-icon.png', 180, { maskable: true }],
-  ['favicon-32.png', 32, {}],
 ]
 
-for (const [name, size, opts] of targets) {
-  writeFileSync(resolve(outDir, name), renderIcon(size, opts))
-  console.log(`  ✓ public/icons/${name} (${size}×${size})`)
+/* Exported so scripts/make-ico.mjs can rasterise exact icon sizes instead of
+ * declaring a large PNG inside a small .ico directory slot. */
+export { renderIcon, encodePng }
+
+/** Rasterise an arbitrary list of sizes, no files written. */
+export function generateIcons(sizes) {
+  return sizes.map((size) => ({ size, data: renderIcon(size, {}) }))
 }
 
-// keep a copy at the web root for /favicon.ico-ish requests and README previews
-writeFileSync(resolve(root, 'public/icon.png'), readFileSync(resolve(outDir, 'icon-512.png')))
-console.log('  ✓ public/icon.png')
+const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (invokedDirectly) {
+  for (const [name, size, opts] of targets) {
+    writeFileSync(resolve(outDir, name), renderIcon(size, opts))
+    console.log(`  ✓ public/icons/${name} (${size}×${size})`)
+  }
+  // keep a copy at the web root for /favicon.ico-ish requests and README previews
+  writeFileSync(resolve(root, 'public/icon.png'), readFileSync(resolve(outDir, 'icon-512.png')))
+  console.log('  ✓ public/icon.png')
+}

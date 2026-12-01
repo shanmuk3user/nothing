@@ -9,6 +9,7 @@ import {
   promptInstall,
   subscribeInstall,
 } from '../lib/install'
+import { WINDOWS_APP_URL, WINDOWS_SETUP_URL } from '../lib/downloads'
 import { copyText, cx } from '../lib/utils'
 
 interface Props {
@@ -81,11 +82,11 @@ export function InstallPanel({ open, onClose }: Props) {
   ]
 
   const desktopSteps = [
-    'Build once: `npm run build:single` → produces dist-single/index.html.',
-    'Double-click that HTML file. Everything (JS, CSS, icons) is inlined, so it runs from file://.',
-    'Right-click → "Send to desktop (create shortcut)", then set the window to run in app mode, or launch it like this:',
+    'Run npm run build:windows (needs Zig) → produces releases/nullbox-setup.exe.',
+    'Double-click nullbox-setup.exe: tick your shortcuts, press Install, done — no admin prompt.',
+    'The installed launcher opens this same app in your browser and runs the screensavers natively.',
   ]
-  const desktopCmd = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --app="file:///C:/nullbox/index.html"`
+  const desktopCmd = 'nullbox.exe /portable     settings live next to the exe instead of %APPDATA%'
 
   return (
     <div
@@ -110,7 +111,7 @@ export function InstallPanel({ open, onClose }: Props) {
         <div className="flex gap-1 border-b px-2 pt-2" style={{ borderColor: 'var(--border-soft)' }}>
           {[
             { id: 'browser' as const, label: 'Browser install (PWA)', icon: <Laptop size={12} /> },
-            { id: 'desktop' as const, label: 'Offline desktop file', icon: <HardDrive size={12} /> },
+            { id: 'desktop' as const, label: 'Windows installer', icon: <HardDrive size={12} /> },
             { id: 'single' as const, label: 'Wallpaper / screensaver', icon: <Terminal size={12} /> },
           ].map((t) => (
             <button
@@ -159,8 +160,17 @@ export function InstallPanel({ open, onClose }: Props) {
 
           {tab === 'desktop' && (
             <div className="flex flex-col gap-3">
-              <Steps title="Self-contained HTML file (no server, no install)" steps={desktopSteps} />
-              <CodeBlock value={desktopCmd} label="Windows: app-mode launcher" />
+              <div className="flex flex-wrap gap-1.5">
+                <a className="btn btn-primary" href={WINDOWS_SETUP_URL} download="nullbox-setup.exe">
+                  <Download size={12} /> nullbox-setup.exe
+                </a>
+                <a className="btn" href={WINDOWS_APP_URL} download="nullbox.exe">
+                  <Download size={12} /> nullbox.exe (no installer)
+                </a>
+                <span className="chip">Windows 10 / 11 · x64 · ~1.8 MB</span>
+              </div>
+              <Steps title="Install it with the setup program" steps={desktopSteps} />
+              <CodeBlock value={desktopCmd} label="Prefer no installer? The bare exe runs on its own" />
               <CodeBlock
                 value={`open -na "Google Chrome" --args --app="file:///Users/you/nullbox/index.html"`}
                 label="macOS: app-mode launcher"

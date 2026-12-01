@@ -3,15 +3,19 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Nullbox OS — a 100% client-side, zero-backend developer IDE & screensaver suite.",
+  "description": "Nullbox OS \u2014 a 100% client-side, zero-backend developer IDE & screensaver suite.",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && vite build",
+    "build:exe": "node scripts/build-windows.mjs --skip-web",
     "build:single": "tsc --noEmit && node scripts/build-single.mjs",
-    "preview": "vite preview --host 0.0.0.0 --port 4173 --strictPort",
-    "typecheck": "tsc --noEmit",
+    "build:windows": "node scripts/build-windows.mjs",
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "ico": "node scripts/make-ico.mjs",
     "icons": "node scripts/generate-icons.mjs",
-    "start": "npm run build && npm run preview"
+    "preview": "vite preview --host 0.0.0.0 --port 4173 --strictPort",
+    "start": "npm run build && npm run preview",
+    "typecheck": "tsc --noEmit",
+    "verify:windows": "node scripts/verify-windows.mjs && node scripts/extract-test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.85.0",

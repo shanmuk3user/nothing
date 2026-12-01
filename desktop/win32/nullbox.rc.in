@@ -1,0 +1,52 @@
+/* ============================================================================
+ * nullbox.rc.in — resource script template.
+ *
+ * scripts/build-windows.mjs fills in the @PLACEHOLDER@ paths (the app exe and
+ * the single-file HTML) and writes a concrete .rc per target, because the app
+ * build and the setup build embed different payloads.
+ * ========================================================================== */
+#include <windows.h>
+
+1 ICON "@ICON@"
+
+/* asInvoker + supportedOS + longPathAware, so no compatibility shims kick in */
+1 24 "@MANIFEST@"
+
+/* plain-text logo, shown by the read-me and used in the installer footer */
+10 RCDATA "@LOGO@"
+
+/* the complete single-file web app — the application payload */
+11 RCDATA "@INDEX@"
+
+/* the app executable, embedded only into the setup program */
+@APP_EXE_RESOURCE@
+
+/* the read-me written next to the installed app */
+14 RCDATA "@NOTES@"
+
+/* ------------------------------------------------------------------ version */
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        @FILETYPE@
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName",      "nullbox"
+      VALUE "FileDescription",  "@DESCRIPTION@"
+      VALUE "FileVersion",      "1.0.0"
+      VALUE "InternalName",     "@INTERNALNAME@"
+      VALUE "LegalCopyright",   "MIT licensed. Built from the nullbox repository."
+      VALUE "OriginalFilename", "@ORIGINALNAME@"
+      VALUE "ProductName",      "nullbox:os"
+      VALUE "ProductVersion",   "1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

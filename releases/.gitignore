@@ -1,0 +1,6 @@
+# The binaries are build output — `npm run build:windows` regenerates them.
+# They are published as release assets, not committed to the repository.
+*.exe
+*.html
+SHA256SUMS.txt
+verify-nullbox.cmd

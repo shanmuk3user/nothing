@@ -27,9 +27,47 @@ There is no runtime configuration and no API key to set. See **[Install it on yo
 
 ## Install it on your PC
 
-There is nothing to compile at runtime and nothing to sign up for — pick whichever path suits you.
+There is nothing to compile at runtime and nothing to sign up for. Pick the path that suits you — the
+first one is the "real" install, the others need no installer at all.
 
-### 1. Install as a desktop app (PWA) — recommended
+### 1. Windows installer — `nullbox-setup.exe` (recommended)
+
+Download **`releases/nullbox-setup.exe`** (≈1.8 MB, x64, Windows 10/11) and double-click it:
+
+1. **Welcome** — shows the install location: `%LOCALAPPDATA%\Programs\nullbox`. No admin password is ever asked
+   for; everything is written under your user profile (`HKCU` only).
+2. **Options** — tick any of: desktop shortcut · Start menu entry (plus a second shortcut that launches straight
+   into a screensaver) · start with Windows · launch when setup finishes.
+3. **Install** — writes `nullbox.exe`, the whole web app as `nullbox.html`, and `README.txt`.
+4. **Done** — *Launch nullbox* or *Open install folder*.
+
+Then:
+
+- **`nullbox.exe` opens the launcher**: all 18 modules in an IDE-styled window. Pick one → it opens in your
+  default browser, or press **Ctrl+1 … Ctrl+6** to run a screensaver **natively, inside the window** (no browser
+  involved at all), **F11** for fullscreen, **ESC** to come back.
+- **File ▸ Save portable copy** writes the entire app back out as one HTML file you can carry anywhere.
+- **Uninstall** works like any other Windows app (Settings ▸ Apps, or `nullbox.exe /uninstall`) and removes the
+  shortcuts, the Run-key entry and the install folder.
+
+Prefer no installer? **`releases/nullbox.exe`** is the same application with no setup at all: drop it in a folder
+and run it. Add `/portable` if you also want its settings stored next to the exe instead of in `%APPDATA%`.
+
+```bash
+nullbox.exe                 # launcher window
+nullbox.exe /portable       # settings in .\nullbox.ini
+nullbox.exe /screensaver    # straight into a fullscreen screensaver
+nullbox.exe /uninstall      # remove the installed copy
+```
+
+> **How the EXE is built** — `npm run build:windows` compiles `desktop/win32/*.c` with `zig cc` for
+> `x86_64-windows-gnu`, embeds the single-file HTML plus a 16/24/32/48/64/128/256 px icon, and statically links
+> everything, so the result has **no runtime dependencies and no Visual C++ redistributable**. The build also runs
+> a PE verifier that checks the machine type, GUI subsystem, resource directory and payload sizes.
+> Nothing has to be installed to build it except Zig.
+
+### 2. Install as a desktop app (PWA) — no download
+
 
 ```bash
 npm install && npm run build      # static bundle in dist/
@@ -49,7 +87,7 @@ You get:
 > even a `python3 -m http.server`. HTTPS (or `localhost`) is required for the install prompt and offline cache.
 > Firefox has no PWA installer — use a Chromium browser, or path 2.
 
-### 2. One portable HTML file — no server, no install
+### 3. One portable HTML file — no server, no install
 
 ```bash
 npm run build:single        # → dist-single/index.html  (~550 kB, everything inlined)
@@ -70,13 +108,31 @@ google-chrome --app="file:///home/you/nullbox/index.html"
 Right-click that shortcut → pin to taskbar / add to Start menu. (The in-app **Install** panel shows these commands
 for your current URL, with copy buttons.)
 
-### 3. Develop locally
+### 4. Develop locally
 
 ```bash
-npm run dev        # http://localhost:5173 with HMR
-npm run typecheck  # strict TS, zero errors
-npm run icons      # regenerate the PNG app icons from public/icon.svg
+npm run dev            # http://localhost:5173 with HMR
+npm run typecheck      # strict TS, zero errors
+npm run icons          # regenerate the PNG app icons from public/icon.svg
+npm run ico            # pack those PNGs into public/icon.ico (16…256 px)
+npm run build:windows  # build releases/nullbox-setup.exe + releases/nullbox.exe (needs Zig)
 ```
+
+---
+
+## The Windows app
+
+`desktop/win32/` is the whole native side — three C files, no frameworks:
+
+| File | What it is |
+| --- | --- |
+| `main.c` | entry point: `/uninstall`, `/portable`, `/screensaver`, URL routes, and the `/S` silent install |
+| `nullbox.c` | the launcher window: module list, detail pane, menus, accelerators, and the six screensavers rendered with GDI (matrix rain, DVD bounce, Game of Life, lava lamp, BSOD prank, flip clock) |
+| `installer.c` | `nullbox-setup.exe`: four-step owner-drawn installer, progress, shortcut creation, uninstall registration |
+| `nb_util.c` | UTF-8 ↔ wide strings, embedded resources, `%APPDATA%`/`%LOCALAPPDATA%` paths, INI prefs, `.lnk` creation, registry |
+| `nullbox.rc.in` | resource template: icon, manifest, version info, and the HTML/exe payloads |
+
+Everything is double-buffered GDI on a 32-bit DIB, so there is no flicker and no dependency on a UI toolkit.
 
 ---
 

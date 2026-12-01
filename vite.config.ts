@@ -5,6 +5,48 @@ import { viteSingleFile } from 'vite-plugin-singlefile'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
+/** Turn a manifest + icons into data: URIs so a single-file build keeps them. */
+function inlineWebManifest(): Plugin {
+  const ICONS: { src: string; sizes: string; type: string }[] = [
+    { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png' },
+    { src: 'icons/favicon-32.png', sizes: '32x32', type: 'image/png' },
+  ]
+  const favicons: { href: string; type: string; sizes?: string }[] = [
+    { href: 'icon.svg', type: 'image/svg+xml' },
+    { href: 'icons/favicon-32.png', type: 'image/png', sizes: '32x32' },
+  ]
+  const dataUri = (file: string) => `data:${file.endsWith('.svg') ? 'image/svg+xml' : 'image/png'};base64,${readFileSync(join(process.cwd(), 'public', file)).toString('base64')}`
+
+  return {
+    name: 'nullbox-inline-manifest',
+    apply: 'build',
+    enforce: 'post',
+    transformIndexHtml(html) {
+      const manifest = JSON.parse(readFileSync(join(process.cwd(), 'public/manifest.webmanifest'), 'utf8'))
+      manifest.icons = manifest.icons.map((icon: { src: string }) => ({
+        ...icon,
+        src: `data:image/png;base64,${readFileSync(join(process.cwd(), 'public', icon.src.replace(/^\.?\/?/, '')), 'base64').toString('base64')}`,
+      }))
+      manifest.start_url = './index.html'
+      manifest.scope = './'
+      const manifestUri = `data:application/manifest+json;base64,${Buffer.from(JSON.stringify(manifest)).toString('base64')}`
+
+      let out = html
+        .replace(/<link[^>]+rel=["']?manifest["'][^>]*>/i, `<link rel="manifest" href="${manifestUri}" />`)
+        .replace(/<link[^>]+rel=["']?(?:apple-touch-)?icon["'][^>]*>/gi, '')
+
+      const tags = [
+        ...favicons.map((icon) => `<link rel="icon" href="${dataUri(icon.href)}"${icon.sizes ? ` sizes="${icon.sizes}"` : ''} type="${icon.type}" />`),
+        `<link rel="apple-touch-icon" href="${dataUri('icons/apple-touch-icon.png')}" />`,
+        `<meta name="nullbox-single-file" content="true" />`,
+      ]
+      return out.replace('</head>', `  ${tags.join('\n    ')}\n  </head>`)
+    },
+  }
+}
+
 /**
  * Injects a version stamp + an offline service worker into the production build.
  *
@@ -121,7 +163,9 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      ...(singleFile ? [viteSingleFile({ removeViteModuleLoader: true })] : [nullboxServiceWorker()]),
+      ...(singleFile
+        ? [viteSingleFile({ removeViteModuleLoader: true }), inlineWebManifest()]
+        : [nullboxServiceWorker()]),
     ],
     base: './',
     build: {
