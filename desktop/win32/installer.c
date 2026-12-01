@@ -603,7 +603,8 @@ int nb_installer_run(HINSTANCE instance, int portable_hint, int silent) {
   if (!hwnd) return 1;
   g_inst.hwnd = hwnd;
 
-  ShowWindow(hwnd, SW_SHOW);
+  /* an unattended install should not put anything on screen at all */
+  ShowWindow(hwnd, silent ? SW_HIDE : SW_SHOW);
   UpdateWindow(hwnd);
 
   if (silent) {
