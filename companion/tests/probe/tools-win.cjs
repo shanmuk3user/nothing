@@ -33,7 +33,8 @@ const windows = () => ps("Get-Process | Where-Object MainWindowTitle | ForEach-O
   ps('Start-Process explorer.exe "$env:USERPROFILE\\Downloads"');
   await sleep(4000);
   await run('close_app', { name: 'downloads' });
-  await run('close_app', { name: 'all' });
+  console.log(`windows: ${windows()}`);
+  await run('close_app', { name: 'all' }); // must spare the command windows, the runner's among them
   console.log(`windows: ${windows()}`);
   await run('close_app', { name: 'no-such-program' });
   await run('open', { target: 'calculator' });
