@@ -95,19 +95,25 @@ export function setPc(facts) {
   pc = facts;
 }
 
-/** Everything the model is told before the conversation. */
+/**
+ * Everything the model is told before the conversation. What every character shares comes first, in
+ * its own message: the chat template puts the tools right after it, so the model can keep all of
+ * that when you change character instead of reading it again, which takes long on a processor.
+ */
 export function chatMessages(character, chat) {
   const { notes, diary } = recalled;
   const access = pc ? `${character.pc}\n\n${pc}` : 'You cannot see or change anything on their PC.';
-  const parts = [character.persona, character.rules, character.self, access, character.tags];
+  const shared = [character.rules, character.self, access, character.tags];
+  const own = [character.persona];
   if (notes.length) {
-    parts.push(`Notes you keep about them:\n${notes.map((note) => `- ${note}`).join('\n')}`);
+    own.push(`Notes you keep about them:\n${notes.map((note) => `- ${note}`).join('\n')}`);
   }
   if (diary.length) {
-    parts.push(`Your diary, your earlier thoughts, oldest first:\n${diary.map((d) => `- ${d.date}: ${d.entry}`).join('\n')}`);
+    own.push(`Your diary, your earlier thoughts, oldest first:\n${diary.map((d) => `- ${d.date}: ${d.entry}`).join('\n')}`);
   }
   return [
-    { role: 'system', content: parts.join('\n\n') },
+    { role: 'system', content: shared.join('\n\n') },
+    { role: 'system', content: own.join('\n\n') },
     ...chat.history.map(({ role, content, tool_calls, tool_call_id }) => ({
       role,
       content,
@@ -349,13 +355,20 @@ export function changeNotes(notes, answer, { name = '', said = '' } = {}) {
   return kept;
 }
 
+/** At most `limit` characters, ending with a sentence, or else with a whole word. */
+function shorten(text, limit) {
+  if (text.length <= limit) return text;
+  const sentences = text.slice(0, limit + 1).match(/^[\s\S]*[.!?…](?=\s)/)?.[0];
+  if (sentences && sentences.length > limit / 3) return sentences;
+  return `${text.slice(0, limit - 1).replace(/[\s,;:]+\S*$/, '')}…`;
+}
+
 export function readDiary(answer, limit) {
   const mood = answer.match(/^\s*mood\s*:\s*\[?([a-z]+)/im)?.[1]?.toLowerCase() ?? 'neutral';
   const entry = plainText(answer.replace(/^\s*mood\s*:[\s\S]*$/im, ''))
     .replace(/^\s*(diary entry|thought|diary|entry)\s*:\s*/i, '')
-    .trim()
-    .slice(0, limit);
-  return entry ? { entry, mood } : null;
+    .trim();
+  return entry ? { entry: shorten(entry, limit), mood } : null;
 }
 
 // A small model notes a request as something that happened ("They deleted the folder"), even when it

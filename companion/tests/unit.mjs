@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createSpeechDetector, wav } from '../app/listen.js';
 import path from 'node:path';
-import { bodyRequest, changeNotes, converse, reflect, tidy } from '../app/brain.js';
+import { bodyRequest, changeNotes, chatMessages, converse, readDiary, reflect, tidy } from '../app/brain.js';
 
 const require = createRequire(import.meta.url);
 const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
@@ -173,6 +173,21 @@ test('notes are about them, not the character', () => {
   assert.deepEqual(changeNotes([], answer, { name: 'Nova', said: 'hi nova, what is the capital of France?' }), ['Their name is Sam.']);
   // Unless that is their name too.
   assert.deepEqual(changeNotes([], "new: The person's name is Nova.", { name: 'Nova', said: "I'm Nova as well" }), ["The person's name is Nova."]);
+});
+
+test('characters share the start of the prompt, so switching does not read it all again', () => {
+  const shared = { rules: 'R', self: 'S', pc: 'P', tags: 'T' };
+  const [nova, mira] = ['Nova', 'Mira'].map((name) => chatMessages({ ...shared, persona: `You are ${name}.` }, { history: [{ role: 'user', content: 'hi' }] }));
+  assert.equal(nova[0].content, mira[0].content);
+  assert.equal(nova[1].content, 'You are Nova.');
+  assert.deepEqual(nova.map((m) => m.role), ['system', 'system', 'user']);
+});
+
+test('a long diary entry ends with a sentence or a word', () => {
+  const long = 'We talked about spicy food. It felt nice to learn a little about him and his sister';
+  assert.equal(readDiary(`${long}\nmood: happy`, 60).entry, 'We talked about spicy food.');
+  assert.deepEqual(readDiary(long, 200), { entry: long, mood: 'neutral' });
+  assert.equal(readDiary('It felt nice to learn a little about him and his sister', 30).entry, 'It felt nice to learn a…');
 });
 
 test('a stopped turn leaves no unanswered tool call', () => {

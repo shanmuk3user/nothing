@@ -652,6 +652,7 @@ function showView(name) {
 }
 
 async function openPanel(view = 'chat') {
+  if (!character) return; // still starting up
   stroll.stop();
   wake();
   if (!panelOpen) {
