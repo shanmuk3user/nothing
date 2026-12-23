@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createSpeechDetector, wav } from '../app/listen.js';
 import path from 'node:path';
-import { bodyRequest, changeNotes, chatMessages, converse, readDiary, reflect, tidy } from '../app/brain.js';
+import { answersQuestion, bodyRequest, changeNotes, chatMessages, converse, pendingQuestion, questionHint, readDiary, reflect, tidy } from '../app/brain.js';
 
 const require = createRequire(import.meta.url);
 const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
@@ -189,6 +189,18 @@ test('characters share the start of the prompt, so switching does not read it al
   assert.equal(nova[0].content, mira[0].content);
   assert.equal(nova[1].content, 'You are Nova.');
   assert.deepEqual(nova.map((m) => m.role), ['system', 'system', 'user']);
+});
+
+test('a question left by closing is remembered until something else happens', () => {
+  const asked = { role: 'tool', tool_call_id: 'c', content: "Closed Calculator.\nnotepad did NOT close: it is asking whether to save the changes (buttons: Save, Don't Save, Cancel)." };
+  const turn = [{ role: 'user', content: 'close notepad' }, asked, { role: 'assistant', content: 'Save it?' }];
+  assert.deepEqual(pendingQuestion(turn), { program: 'notepad', buttons: "Save, Don't Save, Cancel" });
+  assert.equal(pendingQuestion([...turn, { role: 'user', content: 'hm' }, { role: 'tool', tool_call_id: 'd', content: 'Clicked "Save" in Notepad.' }]), null);
+  assert.equal(pendingQuestion([...turn, ...[1, 2, 3].map(() => ({ role: 'user', content: 'chat' }))]), null);
+  const sent = chatMessages({}, { history: [{ role: 'user', content: 'no', hint: questionHint({ program: 'notepad', buttons: 'Yes, No' }) }] }).at(-1);
+  assert.equal(sent.content, 'no\n(notepad is still asking: Yes, No. If they chose, press that button with the click tool.)');
+  for (const text of ['no', "don't save it", 'Don’t save', 'yes please', 'save it', 'cancel']) assert.ok(answersQuestion(text), text);
+  for (const text of ["don't close it", 'what is the capital of France?', 'nothing, never mind', 'can you save it?']) assert.ok(!answersQuestion(text), text);
 });
 
 test('a long diary entry ends with a sentence or a word', () => {

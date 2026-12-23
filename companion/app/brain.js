@@ -114,9 +114,9 @@ export function chatMessages(character, chat) {
   return [
     { role: 'system', content: shared.join('\n\n') },
     { role: 'system', content: own.join('\n\n') },
-    ...chat.history.map(({ role, content, tool_calls, tool_call_id }) => ({
+    ...chat.history.map(({ role, content, hint, tool_calls, tool_call_id }) => ({
       role,
-      content,
+      content: hint ? `${content}\n${hint}` : content,
       ...(tool_calls && { tool_calls }),
       ...(tool_call_id && { tool_call_id }),
     })),
@@ -239,6 +239,30 @@ export function bodyRequest(text) {
   const plain = String(text).trim().replace(/\s+/g, ' ');
   return WALK.test(plain) ? 'walk' : DANCE.test(plain) ? 'dance' : WAVE.test(plain) ? 'wave' : null;
 }
+
+/**
+ * What closing a program left it asking, such as whether to save, when that is the latest thing a
+ * tool said in the last few turns: { program, buttons }, or null.
+ */
+export function pendingQuestion(history) {
+  let turns = 0;
+  for (let i = history.length - 1; i >= 0 && turns < 3; i--) {
+    const { role, content, hidden } = history[i];
+    if (role === 'user' && !hidden) turns++;
+    if (role !== 'tool') continue;
+    const asking = String(content).match(/^(.+) did NOT close: it is asking [^(\n]*(?:\(buttons: (.+)\))?\.$/m);
+    return asking && { program: asking[1], buttons: asking[2] ?? '' };
+  }
+  return null;
+}
+
+// Sent along with their next message: a small model follows this far better than the earlier result.
+export const questionHint = ({ program, buttons }) =>
+  `(${program} is still asking${buttons ? `: ${buttons}` : ' its question'}. If they chose, press that button with the click tool.)`;
+
+/** A short answer to such a question, which is then carried out with a tool rather than talked about. */
+export const answersQuestion = (text) =>
+  /^\s*(no|nope|yes|yeah|yep|save|don'?t save|do not save|discard|cancel)\b[^?]{0,40}$/i.test(text.replaceAll('’', "'"));
 
 const REFUSED = "[neutral] Okay, I'll leave it as it is.";
 

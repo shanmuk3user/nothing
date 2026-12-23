@@ -334,10 +334,15 @@ if (-not $pressed) {
   if ($box.IsEmpty -or $element.Current.IsOffscreen) { "Error: ""$($best.Name)"" in $where cannot be pressed."; return }
   [Desk]::Click([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
 }
-# Say when that closed the program, as "Don't Save" does: otherwise it is a guess what happened.
-Start-Sleep -Milliseconds 600
-$gone = -not (Get-Windows | Where-Object { $_.Name -eq $target.Name })
-"Clicked ""$($best.Name)"" in $where.$(if ($gone) { ' It has closed.' })"
+# Say what came of it: otherwise a model guesses, and says "saved" while "Save As" is still open.
+foreach ($i in 1..4) {
+  Start-Sleep -Milliseconds 300
+  $now = @(Get-Windows)
+  $gone = -not ($now | Where-Object { $_.Name -eq $target.Name })
+  $opened = $now | Where-Object { $_.Owned -and $_.Name -eq $target.Name -and $windows.Handle -notcontains $_.Handle } | Select-Object -First 1
+  if ($gone -or $opened) { break }
+}
+"Clicked ""$($best.Name)"" in $where.$(if ($gone) { ' It has closed.' } elseif ($opened) { " Now ""$($opened.Title)"" is open, so it is not finished." })"
 `;
 
 const READ = String.raw`

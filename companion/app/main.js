@@ -271,7 +271,8 @@ async function send(text) {
   status();
   hideBubble();
 
-  const message = { role: 'user', content: `${brain.stamp()} ${text}`, shown: text };
+  const asking = tools.length ? brain.pendingQuestion(chat.history) : null;
+  const message = { role: 'user', content: `${brain.stamp()} ${text}`, shown: text, ...(asking && { hint: brain.questionHint(asking) }) };
   chat.history.push(message);
   trimHistory(14000);
   saveStore(store);
@@ -303,8 +304,8 @@ async function send(text) {
       status();
     }
     const move = brain.bodyRequest(text); // walking and dancing need no tools
-    let useTool = false;
-    if (tools.length && !move) {
+    let useTool = Boolean(asking && brain.answersQuestion(text));
+    if (tools.length && !move && !useTool) {
       const last = chat.history.slice(0, -1).findLast((m) => m.role === 'assistant' && m.content)?.content;
       useTool = await brain.needsPc(last, text, { signal: mine.controller.signal }).catch((error) => {
         if (mine.controller.signal.aborted) throw error;
