@@ -125,6 +125,12 @@ function hideCard(value) {
   const done = cardDone;
   cardDone = null;
   done?.(value);
+  tellIfBroken();
+}
+
+// A chat model that cannot run stays on screen until clicked: nothing works without it.
+function tellIfBroken() {
+  if (server.state === 'error' && !panelOpen && ui.card.hidden) showBubble(server.text, 'status');
 }
 
 // (The browser's own confirm() leaves text boxes unusable in a window like this one.)
@@ -314,10 +320,12 @@ async function send(text) {
       onText,
     });
     parser.end();
-    // The model often forgets the tag: do what was asked anyway.
-    if (move && !mine.added.some((m) => m.content?.includes(`[${move}]`))) {
-      if (move === 'walk') goForWalk();
-      else stage.playGesture('dance');
+    // The model often forgets the tag: do what was asked anyway. There is no waving animation
+    // unless one was added (see animations/CREDITS.md), so the raised palm stands in for it.
+    const gesture = move === 'wave' && !character.body.gestures.wave ? 'look' : move;
+    if (gesture && !mine.added.some((m) => m.content?.includes(`[${gesture}]`))) {
+      if (gesture === 'walk') goForWalk();
+      else stage.playGesture(gesture);
     }
     if (!mine.said) {
       const result = mine.added.findLast((m) => m.role === 'tool');
@@ -436,6 +444,7 @@ function serverChanged(next) {
     for (const entry of waiting) entry.reject(new Error(next.text));
     waiting.clear();
     status(next.text, true);
+    tellIfBroken();
   } else {
     status(next.text);
   }
@@ -450,6 +459,7 @@ async function talk() {
   if (listener.mode === 'always') return setHandsFree(false);
   if (listener.mode) return listener.finish();
   interrupt(); // stop talking, so it can hear you
+  desktop.warmSpeech();
   try {
     await listener.start('once');
   } catch (error) {
@@ -463,6 +473,7 @@ async function setHandsFree(on) {
   ui.handsFree.setAttribute('aria-pressed', String(on));
   updateMenu();
   if (!on) return listener.stop();
+  desktop.warmSpeech();
   try {
     await listener.start('always');
     showControls(true);
@@ -704,7 +715,7 @@ async function setFreedom(freedom) {
 function askFreedom() {
   showCard({
     title: 'May I use your PC?',
-    note: 'With full freedom I open, change and delete things and run commands without asking. A small AI model makes mistakes, and words inside a file or web page can mislead it. Change this any time in Settings; Ctrl+Alt+X stops me.',
+    note: 'With full freedom I open, change and delete files, type, click and run commands without asking, except before wiping whole folders or shutting down. A small AI model makes mistakes, and words inside a file or web page can mislead it. Change this any time in Settings; Ctrl+Alt+X stops me.',
     buttons: [['full', 'Full freedom'], ['ask', 'Ask me first'], ['off', 'Just chat']],
   }).then((answer) => ['full', 'ask', 'off'].includes(answer) && setFreedom(answer));
 }

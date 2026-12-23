@@ -23,7 +23,7 @@ public static class Desk {
   [StructLayout(LayoutKind.Sequential)]
   struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 
-  public class Window { public IntPtr Handle; public int Process; public string Title; public string Class; public bool Minimized; }
+  public class Window { public IntPtr Handle; public int Process; public string Title; public string Class; public bool Minimized; public bool Owned; public bool Enabled; }
   delegate bool EnumProc(IntPtr window, IntPtr data);
 
   [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
@@ -33,6 +33,9 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint relation);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int max);
@@ -101,12 +104,17 @@ public static class Desk {
       item.Title = title.ToString();
       item.Class = kind.ToString();
       item.Minimized = IsIconic(window);
+      item.Owned = GetWindow(window, 4) != IntPtr.Zero; // a dialog belongs to the window behind it
+      item.Enabled = IsWindowEnabled(window);
       GetWindowThreadProcessId(window, out item.Process);
       found.Add(item);
       return true;
     }, IntPtr.Zero);
     return found;
   }
+
+  // What clicking the X does.
+  public static void Close(IntPtr window) { PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
   public static bool Focus(IntPtr window) {
     int target, front;
@@ -140,18 +148,28 @@ public static class Desk {
 [void][Desk]::SetProcessDPIAware()
 `;
 
-// The window meant: the program named in COMPANION_APP, or else the one they used last.
-// The companion's own window and the desktop and taskbar do not count.
-const TARGET = String.raw`
-$skip = 'electron','TextInputHost','ShellExperienceHost','SearchHost','SearchApp','StartMenuExperienceHost','LockApp'
-$desktop = 'Progman','WorkerW','Shell_TrayWnd','Shell_SecondaryTrayWnd'
-$windows = @(foreach ($window in [Desk]::Windows()) {
-  $process = Get-Process -Id $window.Process -ErrorAction SilentlyContinue
-  if ($process -and $skip -notcontains $process.ProcessName -and $desktop -notcontains $window.Class) {
-    $title = if ($window.Title) { $window.Title } elseif ($process.Description) { $process.Description } else { $process.ProcessName }
-    [pscustomobject]@{ Handle = $window.Handle; Name = $process.ProcessName; Title = $title; About = $process.Description; Minimized = $window.Minimized }
+// The program windows that are open. The companion's own window, the desktop and the taskbar do
+// not count. Store apps (Calculator, Settings, Photos) are all drawn by one Windows process, so
+// each of those is known by its window title.
+const LIST = String.raw`
+function Get-Windows {
+  $skip = 'electron','TextInputHost','ShellExperienceHost','SearchHost','SearchApp','StartMenuExperienceHost','LockApp'
+  $desktop = 'Progman','WorkerW','Shell_TrayWnd','Shell_SecondaryTrayWnd'
+  foreach ($window in [Desk]::Windows()) {
+    $process = Get-Process -Id $window.Process -ErrorAction SilentlyContinue
+    if (-not $process -or $skip -contains $process.ProcessName -or $desktop -contains $window.Class) { continue }
+    $name = $process.ProcessName
+    $about = $process.Description
+    $title = if ($window.Title) { $window.Title } elseif ($about) { $about } else { $name }
+    if ($name -eq 'ApplicationFrameHost') { $name = $title; $about = $title }
+    [pscustomobject]@{ Handle = $window.Handle; Program = $process.ProcessName; Name = $name; Title = $title; About = $about; Minimized = $window.Minimized; Owned = $window.Owned; Enabled = $window.Enabled }
   }
-})
+}
+`;
+
+// The window meant: the program named in COMPANION_APP, or else the one they used last.
+const TARGET = String.raw`
+$windows = @(Get-Windows)
 $app = $env:COMPANION_APP
 $target = $null
 if ($app) {
@@ -332,10 +350,10 @@ foreach ($part in $parts) {
 
 /** The script for each action. It reads what to do from COMPANION_APP, _TEXT, _KEYS and _NAME. */
 const SCRIPTS = {
-  type_text: DESK + TARGET + TYPE,
-  press_keys: DESK + TARGET + KEYS,
-  click: DESK + TARGET + PARTS + CLICK,
-  read_screen: DESK + TARGET + PARTS + READ,
+  type_text: DESK + LIST + TARGET + TYPE,
+  press_keys: DESK + LIST + TARGET + KEYS,
+  click: DESK + LIST + TARGET + PARTS + CLICK,
+  read_screen: DESK + LIST + TARGET + PARTS + READ,
 };
 
-module.exports = { SCRIPTS };
+module.exports = { SCRIPTS, DESK, LIST };

@@ -61,17 +61,26 @@ You choose, and can change it any time under **Access to my PC**:
 
 | Level | What happens |
 |---|---|
-| **Full freedom** | It opens and closes apps, opens files and websites, makes folders, reads, writes, moves and deletes files, and runs PowerShell commands without asking |
-| **Ask me first** | It looks and opens by itself, and asks before changing or closing anything |
+| **Full freedom** | It opens and closes apps, types, presses keys and clicks in them, reads what a window shows, opens files and websites, makes folders, reads, writes, moves and deletes files, and runs PowerShell commands (installing programs with `winget`, changing settings) without asking |
+| **Ask me first** | It looks, opens, reads the window in front and changes the volume by itself, and asks before changing, closing, typing or clicking |
 | **Chat only** | No access at all |
 
 Ask in plain words: "open Spotify", "search for cheap flights to Tokyo", "what's in my Downloads
 folder?", "make a shopping list on my desktop", "how much battery or free space do I have?",
+"type hello in Notepad", "click Save", "what's on my screen?", "turn the volume up", "lock my PC",
 "close Notepad".
 
-Even with full freedom it asks before the usual commands that would wipe a drive or a whole folder
-such as Documents, or empty the Recycle Bin. That check reads the command's text, so do not count
-on it to catch everything.
+Even with full freedom it asks before shutting down, restarting or signing out, before the usual
+commands that would wipe a drive or a whole folder such as Documents, empty the Recycle Bin or
+delete parts of the registry, and before clicking buttons such as **Format**, **Erase** or
+**Shut down**. Those checks read the command's or button's text, so do not count on them to catch
+everything.
+
+**Administrator rights** are a separate switch, off at first: tick it in Settings, or right-click
+the character. Windows asks you to allow it, and the character restarts with them. It then keeps
+them each time it starts, until you untick it. Without them Windows refuses some things, such as
+installing for every user or changing system settings. Programs and websites it opens still run
+with your usual rights.
 
 **Please know the risks before choosing full freedom.** This is a small AI model. It can
 misunderstand you, pick the wrong file or write a wrong command. Text inside a file or web
@@ -98,7 +107,7 @@ everything, delete both.
 | What you see | What to do |
 |---|---|
 | The download stops | Run `start.bat` again |
-| "The chat model did not start" | Restart the PC once; if it stays, send `%APPDATA%\Companion\llama.log` |
+| "My thinking engine did not start" or "keeps stopping" | Restart the PC once; if it stays, send `%APPDATA%\Companion\llama.log` |
 | "Cannot use the microphone" | Windows Settings → Privacy & security → Microphone → allow desktop apps |
 | A hotkey does nothing | Another program uses it; use the menu or buttons instead |
 | The character is off the screen | Delete `%APPDATA%\Companion\settings.json` and start again |

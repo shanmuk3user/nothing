@@ -3,11 +3,16 @@
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 
+/** The lines that say why, out of a program's last words: not its warnings. */
+const complaints = (lines) =>
+  lines.filter((line) => /error|fail|cannot|can't|unable|not found|out of memory|denied|no space/i.test(line) && !/\bwarn/i.test(line)).slice(-2);
+
 /**
  * One server program. start() launches it unless something already answers on its port,
  * and resolves when it is ready; the last lines it printed are kept for error messages.
+ * onExit hears of it stopping by itself after it was ready.
  */
-function createServer({ command, args, port, logFile, cwd }) {
+function createServer({ command, args, port, logFile, cwd, onExit }) {
   let child = null;
   let starting = null;
   const tail = [];
@@ -31,17 +36,21 @@ function createServer({ command, args, port, logFile, cwd }) {
       tail.splice(0, Math.max(0, tail.length - 30));
     };
     let exit = null;
-    child = spawn(command, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    child.on('error', (error) => (exit = error.message));
-    child.on('exit', (code) => {
+    let ready = false;
+    const running = spawn(command, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = running;
+    running.stdout.on('data', keep);
+    running.stderr.on('data', keep);
+    running.on('error', (error) => (exit = error.message));
+    running.on('exit', (code) => {
       exit = `exit code ${code}`;
+      if (child !== running) return; // stop() ended it
       child = null;
+      if (ready) onExit?.(exit);
     });
     for (;;) {
-      if (await healthy()) return;
-      if (exit) throw new Error(`It stopped (${exit}). ${tail.slice(-3).join(' ')}`);
+      if (await healthy()) return (ready = true);
+      if (exit) throw new Error(`It stopped (${exit}). ${complaints(tail).join(' ')}`.trim());
       await new Promise((done) => setTimeout(done, 500));
     }
   }

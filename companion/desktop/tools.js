@@ -4,7 +4,7 @@ const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWebAddress } = require('./policy.js');
-const { SCRIPTS } = require('./control.js');
+const { SCRIPTS, DESK, LIST } = require('./control.js');
 
 const text = (description) => ({ type: 'string', description });
 const tool = (name, description, properties, required) => ({
@@ -182,14 +182,19 @@ function killTree(child) {
 const PREAMBLE = `$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 `;
+// The script itself goes in on standard input: Windows cuts a command line off at 32,767
+// characters, and the screen control scripts are longer than that.
+const LOADER = Buffer.from('& ([scriptblock]::Create((New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)).ReadToEnd()))', 'utf16le').toString('base64');
 
 function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(PREAMBLE + command, 'utf16le').toString('base64')],
-      { env: { ...process.env, ...env }, cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', LOADER],
+      { env: { ...process.env, ...env }, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
+    child.stdin.on('error', () => {}); // it can end before reading everything
+    child.stdin.end(PREAMBLE + command);
     // Kept apart: PowerShell can write XML records to stderr, which must not swallow the real output.
     let output = '';
     let errors = '';
@@ -273,43 +278,46 @@ if ($battery) { "Battery: $($battery.EstimatedChargeRemaining)%$(if ($battery.Ba
 else { 'Battery: this PC has no battery' }
 Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { 'Drive {0} {1:N1} GB free of {2:N1} GB' -f $_.DeviceID, ($_.FreeSpace / 1GB), ($_.Size / 1GB) }
 'Memory (RAM): {0:N1} GB free of {1:N1} GB' -f ($system.FreePhysicalMemory / 1MB), ($system.TotalVisibleMemorySize / 1MB)
-$open = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notin 'electron','TextInputHost' } | ForEach-Object { if ($_.Description) { $_.Description } else { $_.ProcessName } } | Sort-Object -Unique)
+$open = @(Get-Windows | Where-Object { -not $_.Owned } | ForEach-Object { if ($_.About) { $_.About } else { $_.Name } } | Sort-Object -Unique)
 "Open programs: $(if ($open) { $open -join ', ' } else { 'none' })"`;
 
 // Asks each window to close, as clicking its X does, so programs can still offer to save.
 const CLOSE_APPS = `$name = $env:COMPANION_TARGET
-$keep = 'electron','llama-server','whisper-server','explorer','TextInputHost','ShellExperienceHost','SearchHost','StartMenuExperienceHost'
+$keep = 'llama-server','whisper-server','explorer'
 $every = $name -match '^(all|everything)( (the )?(windows|apps|programs))?$'
 # "All" leaves command windows alone: closing one can kill whatever is running in it.
 if ($every) { $keep += 'WindowsTerminal','cmd','powershell','pwsh','conhost','OpenConsole' }
 # The program's own name, or else a word in its window title or description.
 $word = '(^|[^a-z0-9])' + [regex]::Escape($name)
-function Test-Named($process) {
-  if ($every -or $process.ProcessName -ieq $name) { return $true }
+function Test-Named($window) {
+  if ($every -or $window.Name -ieq $name -or $window.Program -ieq $name) { return $true }
   if ($name.Length -lt 3) { return $false }
-  $process.ProcessName -imatch $word -or $process.MainWindowTitle -imatch $word -or $process.Description -imatch $word
+  $window.Name -imatch $word -or $window.Title -imatch $word -or $window.About -imatch $word
 }
-function Find-Windows {
-  @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $keep -notcontains $_.ProcessName -and (Test-Named $_) })
-}
+function Find-Windows { @(Get-Windows | Where-Object { $keep -notcontains $_.Program -and (Test-Named $_) }) }
 # Folder windows belong to Windows Explorer, so they are closed one by one.
 $shell = New-Object -ComObject Shell.Application
 $folders = @($shell.Windows() | Where-Object { $every -or $name -match '^(file )?explorer$' -or ($_.LocationName -and $name -match [regex]::Escape($_.LocationName)) })
 foreach ($window in $folders) { "Closed the $($window.LocationName) folder window."; $window.Quit() }
 $found = Find-Windows
 if (-not $found) { if (-not $folders) { "Error: no open program called $name was found." }; return }
-$names = $found | ForEach-Object { $_.ProcessName } | Sort-Object -Unique
+$names = $found | ForEach-Object { $_.Name } | Sort-Object -Unique
 $asked = @{}
 foreach ($round in 1..5) {
-  $next = @(Find-Windows | Where-Object { -not $asked[$_.MainWindowHandle] })
+  # A program waiting for an answer (its window is off) and the question itself are left alone.
+  $next = @(Find-Windows | Where-Object { $_.Enabled -and -not $_.Owned -and -not $asked[$_.Handle] })
   if (-not $next) { break }
-  foreach ($process in $next) { $asked[$process.MainWindowHandle] = $true; $null = $process.CloseMainWindow() }
+  foreach ($window in $next) { $asked[$window.Handle] = $true; [Desk]::Close($window.Handle) }
   Start-Sleep -Milliseconds 700
 }
-$left = @(Find-Windows | ForEach-Object { $_.ProcessName } | Sort-Object -Unique)
+$rest = Find-Windows
+$left = @($rest | ForEach-Object { $_.Name } | Sort-Object -Unique)
 $closed = @($names | Where-Object { $left -notcontains $_ })
 if ($closed) { "Closed $($closed -join ', ')." }
-if ($left) { "Still open: $($left -join ', '). It may be asking about unsaved work." }`;
+if (-not $left) { return }
+$asking = @($rest | Where-Object { $_.Owned -or -not $_.Enabled } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+if ($asking) { "Still open: $($left -join ', '). $($asking -join ' and ') is showing a question, probably whether to save. Tell them that and ask what to do; then click the button they choose." }
+else { "Still open: $($left -join ', ')." }`;
 
 async function moveFile(from, to, host) {
   await fs.stat(from);
@@ -391,10 +399,10 @@ async function runTool(name, args, host, { signal } = {}) {
       case 'close_app': {
         const wanted = String(args.name ?? '').trim().replace(/\.exe$/i, '');
         if (!wanted) return 'Error: which program?';
-        return await powershell(CLOSE_APPS, { COMPANION_TARGET: wanted }, { signal, cwd: folders.home });
+        return await powershell(DESK + LIST + CLOSE_APPS, { COMPANION_TARGET: wanted }, { signal, cwd: folders.home });
       }
       case 'system_info':
-        return await powershell(SYSTEM_INFO, {}, { signal, cwd: folders.home });
+        return await powershell(DESK + LIST + SYSTEM_INFO, {}, { signal, cwd: folders.home });
       case 'list_folder':
         return await listFolder(resolvePath(args.path || folders.home, folders));
       case 'find_files':

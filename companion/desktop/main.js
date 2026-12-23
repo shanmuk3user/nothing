@@ -151,6 +151,14 @@ function setAsideNewestBuild() {
   return true;
 }
 
+let chatStops = [];
+// It was running and stopped by itself: start it again, but not for ever.
+function chatStopped(how) {
+  chatStops = [...chatStops.filter((at) => Date.now() - at < 600000), Date.now()];
+  if (chatStops.length > 2) return setServerState('error', `My thinking engine keeps stopping (${how}). Right-click me and choose "Open logs folder".`);
+  startChat();
+}
+
 async function startChat() {
   const model = chatModel();
   const source = model ? ['-m', local(model)] : ['-hf', 'google/gemma-4-E2B-it-qat-q4_0-gguf', '-hff', 'gemma-4-E2B_q4_0-it.gguf'];
@@ -174,6 +182,7 @@ async function startChat() {
     port: CHAT_PORT,
     logFile: userFile('llama.log'),
     cwd: root,
+    onExit: chatStopped,
   });
   setServerState('starting', model ? 'Waking up…' : 'Downloading my brain (3.4 GB). This takes a while.');
   try {
@@ -181,11 +190,11 @@ async function startChat() {
     setServerState('ready', '');
   } catch (error) {
     if (error.message.includes(ILLEGAL_INSTRUCTION) && setAsideNewestBuild()) return startChat();
-    setServerState('error', `The chat model did not start. ${error.message}`);
+    setServerState('error', `My thinking engine did not start. ${error.message} Right-click me and choose "Open logs folder".`);
   }
 }
 
-async function transcribe(wav) {
+function speechEngine() {
   speechServer ??= createServer({
     command: inRuntime('whisper-', 'whisper-server.exe'),
     args: ['-m', local(path.join(runtime, 'models', 'ggml-base.en.bin')), '--host', '127.0.0.1', '--port', String(SPEECH_PORT), '-t', String(threads), '-l', 'en', '-sns'],
@@ -193,7 +202,11 @@ async function transcribe(wav) {
     logFile: userFile('whisper.log'),
     cwd: root,
   });
-  await speechServer.start();
+  return speechServer;
+}
+
+async function transcribe(wav) {
+  await speechEngine().start();
   const form = new FormData();
   form.append('file', new Blob([wav], { type: 'audio/wav' }), 'speech.wav');
   form.append('response_format', 'json');
@@ -582,6 +595,8 @@ function connect() {
   ipcMain.handle('tool', (_event, name, args) => useTool(String(name), args ?? {}));
   ipcMain.on('approval-answer', (_event, id, choice) => approvals.get(id)?.(choice));
   ipcMain.on('stop-tools', stopTools);
+  // Loading the speech model takes a moment, so it starts when listening does, not after.
+  ipcMain.on('warm-speech', () => speechEngine().start().catch(() => {})); // a failure shows when it is used
   ipcMain.handle('transcribe', (_event, wav) => transcribe(wav));
   ipcMain.handle('choose-model', async (_event, character) => {
     // Owned by its window, or the dialog opens underneath it and the chat can cover the buttons.

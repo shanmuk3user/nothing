@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('desktop', {
   tool: (name, args) => ipcRenderer.invoke('tool', name, args),
   answer: (id, choice) => ipcRenderer.send('approval-answer', id, choice),
   stopTools: () => ipcRenderer.send('stop-tools'),
+  warmSpeech: () => ipcRenderer.send('warm-speech'),
   transcribe: (wav) => ipcRenderer.invoke('transcribe', wav),
   chooseModel: (character) => ipcRenderer.invoke('choose-model', character),
   dropModel: (file, character) => ipcRenderer.invoke('drop-model', webUtils.getPathForFile(file), character),
