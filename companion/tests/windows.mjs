@@ -2,7 +2,7 @@
 // start.bat must have been started with --remote-debugging-port=9222 (see the workflow).
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -32,6 +32,7 @@ const screenshot = (name) => {
     log(`screenshot ${name} failed: ${error.message}`);
   }
 };
+const isFolder = (target) => existsSync(target) && statSync(target).isDirectory();
 const running = (name) => ps(`@(Get-Process ${name} -ErrorAction SilentlyContinue).Count`) !== '0';
 const cpu = () => ps("(Get-Process electron,llama-server -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { '{0}={1:N0}' -f $_.Name, ($_.Group | Measure-Object CPU -Sum).Sum }) -join ' '");
 
@@ -187,10 +188,11 @@ check('plain chat uses no tools', turn.calls.length === 0 && turn.reply.length >
 
 turn = await say('create a folder called Projects on my desktop');
 check('"Ask me first" asks before changing something', Boolean(turn.asked), turn.asked ?? 'not asked');
-check('the folder was created after Allow', existsSync(path.join(desktop, 'Projects')), turn.calls.join(' '));
+check('the folder was created after Allow', isFolder(path.join(desktop, 'Projects')), turn.calls.join(' '));
 
 turn = await say('delete the Projects folder on my desktop', { allow: false });
-check('"No" keeps the folder', Boolean(turn.asked) && existsSync(path.join(desktop, 'Projects')), turn.calls.join(' '));
+check('"No" keeps the folder', Boolean(turn.asked) && isFolder(path.join(desktop, 'Projects')), turn.calls.join(' '));
+check('after "No" it does not claim it was done', !/\b(gone|deleted|removed)\b/i.test(turn.reply), turn.reply);
 
 await $(() => document.getElementById('open-settings').click());
 await page.select('#freedom', 'full');
@@ -218,6 +220,12 @@ turn = await say('how much free space is left on my C drive?');
 const numbers = (turn.reply.match(/\d+([.,]\d+)?/g) ?? []).map((n) => Number(n.replace(',', '')));
 check('answers a question about the PC', turn.calls.length > 0 && numbers.some((n) => Math.abs(n - free) <= 4 || Math.abs(n - free * 1.074) <= 4), `free ${free} GB; ${turn.calls.join(' ')}`);
 
+turn = await say('how much battery do I have left?');
+check('knows this PC has no battery', turn.calls.length > 0 && /no battery|doesn.t (have|seem to have) a battery|does not have a battery|without a battery/i.test(turn.reply), `${turn.calls.join(' ')}; ${turn.reply}`);
+
+turn = await say('what programs are open right now?');
+check('lists the open programs', turn.calls.length > 0 && /notepad/i.test(turn.reply), `${turn.calls.join(' ')}; ${turn.reply}`);
+
 const had = existsSync(shopping);
 turn = await say('delete shopping.txt from my desktop');
 check('deletes a file', had && !existsSync(shopping), turn.calls.join(' '));
@@ -237,7 +245,7 @@ check('finds a file by name', /resume-2026/i.test(turn.toolResults.join(' ')), t
 
 writeFileSync(path.join(desktop, 'notes.txt'), 'call the bank');
 turn = await say('move notes.txt into the Projects folder on my desktop');
-check('moves a file', existsSync(path.join(desktop, 'Projects', 'notes.txt')), turn.calls.join(' '));
+check('moves a file', isFolder(path.join(desktop, 'Projects')) && existsSync(path.join(desktop, 'Projects', 'notes.txt')), turn.calls.join(' '));
 
 turn = await say('search google for cheap flights to tokyo');
 check('searches the web', /opened .*google\.com\/search/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));
@@ -294,6 +302,12 @@ for (let i = 0; i < 40 && Math.abs(walked.x - stood.x) <= 80; i++) {
 }
 check('walks when asked', Math.abs(walked.x - stood.x) > 80, `x ${stood.x} -> ${walked.x}; reply ${turn.reply}`);
 
+if (!(await panelOpen())) await $(() => document.getElementById('open-chat').click());
+turn = await say('dance for me!');
+await sleep(2500);
+screenshot('6-dancing');
+check('dances when asked without using a tool', turn.calls.length === 0 && turn.reply.length > 0, turn.reply);
+
 // ---------------------------------------------------------------- stop hotkey
 
 if (!(await panelOpen())) input('hotkey', 0x43);
@@ -318,6 +332,8 @@ for (const [id, name] of [['mira', 'Mira'], ['sage', 'Sage'], ['rex', 'Rex']]) {
 await page.select('#character', 'nova');
 await sleep(2000);
 screenshot('6-nova-again');
+if (!(await panelOpen())) await $(() => document.getElementById('open-chat').click());
+await say("honestly I'm still nervous about that maths exam");
 
 // ---------------------------------------------------------------- quiet time (shortened for this run)
 
@@ -333,17 +349,18 @@ const notes = await until(
 ).catch((error) => error.message);
 log(`\nmemory after ${((Date.now() - quiet) / 1000).toFixed(0)} s: ${JSON.stringify(notes, null, 1)}`);
 check('writes notes and a diary when idle', Array.isArray(notes?.notes) && notes.notes.length > 0);
-const spokeUp = await until(
-  () => {
+let spokeUp = null;
+for (const end = Date.now() + 420000; !spokeUp && Date.now() < end; await sleep(500)) {
+  spokeUp = await $(() => {
     const history = JSON.parse(localStorage.getItem('companion.v2')).chats.nova.history;
     const at = history.findLastIndex((m) => m.hidden);
     return at >= 0 ? history[at + 1].content : null;
-  },
-  'speaking up',
-  420000,
-).catch((error) => error.message);
+  });
+  spokeUp ??= out.find((line) => line.includes('Stayed quiet')) ?? null; // it may choose to
+}
+spokeUp ??= 'timed out waiting for it to speak up';
 log(`speak-up: ${spokeUp}`);
-check('speaks up without answering the instruction', !/quiet time|\bnote about\b|i'?m sorry|didn'?t realize/i.test(spokeUp), spokeUp);
+check('speaks up without answering the instruction', !/quiet time|\bnote about\b|i'?m sorry|didn'?t realize|timed out|stayed quiet/i.test(spokeUp), spokeUp);
 
 // ---------------------------------------------------------------- what it used
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createSpeechDetector, wav } from '../app/listen.js';
 import path from 'node:path';
-import { bodyRequest, changeNotes, tidy } from '../app/brain.js';
+import { bodyRequest, changeNotes, converse, tidy } from '../app/brain.js';
 
 const require = createRequire(import.meta.url);
 const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
@@ -37,6 +37,8 @@ test('looking runs freely in ask mode, changing asks', () => {
   assert.ok(approvalNeeded('ask', 'open', { target: 'C:\\Users\\me\\Downloads\\setup.exe' }));
   assert.ok(approvalNeeded('ask', 'write_file', { path: 'a.txt', content: 'x' }));
   assert.ok(approvalNeeded('ask', 'delete_file', { path: 'a.txt' }));
+  assert.ok(approvalNeeded('ask', 'make_folder', { path: 'Desktop\\Projects' }));
+  assert.equal(approvalNeeded('ask', 'system_info', {}), null);
 });
 
 test('full freedom only stops at wiping drives or whole folders', () => {
@@ -129,6 +131,10 @@ test('a file named without its folder is found where people keep things', async 
   assert.equal(moved('list.txt', 'shopping.txt').to, path.join(folders.desktop, 'shopping.txt')); // a new name stays put
   assert.equal(moved('list.txt', 'Documents').to, folders.documents);
   assert.equal(moved('list.txt', 'Desktop/Projects').to, path.join(folders.desktop, 'Projects'));
+  // Models guess the folder. Moving and reading look in the others; deleting does not.
+  assert.equal(moved('Documents/list.txt', 'Desktop/Projects').from, path.join(folders.desktop, 'list.txt'));
+  assert.equal(prepared('read_file', 'Documents/list.txt'), path.join(folders.desktop, 'list.txt'));
+  assert.equal(prepared('delete_file', 'Documents/list.txt'), path.join(folders.documents, 'list.txt'));
   assert.equal(siteFor('the YouTube website'), 'https://www.youtube.com');
   assert.equal(siteFor('notepad'), null);
 });
@@ -155,4 +161,42 @@ test('files are moved and renamed without overwriting', async () => {
   assert.match(await move('other.txt', 'Other.txt'), /^Moved /);
   assert.match(await move('missing.txt', 'x.txt'), /not found/);
   await fs.rm(home, { recursive: true, force: true });
+});
+
+test('folders are folders, and a missing file is pointed to', async () => {
+  const fs = require('node:fs/promises');
+  const { runTool } = require('../desktop/tools.js');
+  const home = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'companion-'));
+  const desktop = path.join(home, 'Desktop');
+  await fs.mkdir(desktop);
+  const host = { folders: { home, desktop, documents: path.join(home, 'Documents'), downloads: path.join(home, 'Downloads') } };
+  const run = (name, args) => runTool(name, args, host);
+  assert.match(await run('make_folder', { path: 'Desktop/Projects' }), /^Made the folder/);
+  assert.equal((await fs.stat(path.join(desktop, 'Projects'))).isDirectory(), true);
+  assert.match(await run('make_folder', { path: 'Desktop/Projects' }), /already there/);
+  await fs.writeFile(path.join(desktop, 'notes.txt'), 'one');
+  assert.match(await run('make_folder', { path: 'Desktop/notes.txt' }), /^Error: there is already a file/);
+  assert.match(await run('list_folder', { path: 'Desktop' }), /Projects\\ {2}\(folder\)\nnotes\.txt {2}3 B/);
+  assert.match(await run('delete_file', { path: 'Documents/notes.txt' }), /not found: .*There is one at .*Desktop.notes\.txt\./);
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+test('after a "No" it does not get to claim it was done', async () => {
+  const realFetch = globalThis.fetch;
+  let requests = 0;
+  const call = { index: 0, id: 'a', function: { name: 'delete_file', arguments: '{"path":"a.txt"}' } };
+  globalThis.fetch = async () => {
+    requests++;
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\ndata: [DONE]\n\n`);
+  };
+  try {
+    const added = [];
+    let shown = '';
+    await converse([], { added, tools: [{}], useTool: true, onText: (piece) => (shown += piece), runTool: async () => 'Not done: they did not allow it.' });
+    assert.equal(requests, 1);
+    assert.match(added.at(-1).content, /leave it/);
+    assert.match(shown, /leave it/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

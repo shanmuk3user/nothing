@@ -178,7 +178,7 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
 // Left to choose, a small model often says "Opening it now" and calls nothing. So a short question
 // first sorts the message, and a request for the PC must then be answered with a tool call.
 const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files and run commands.
-Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, settings or system information.
+Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, memory, settings or system information.
 Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.
 Examples: "open spotify" yes. "play some music" yes. "search for cheap flights" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
 
@@ -200,6 +200,8 @@ const DANCE = /\b(dance for me|can you dance|let'?s dance|do a (little )?dance|s
 
 /** 'walk', 'dance' or null. */
 export const bodyRequest = (text) => (WALK.test(text) ? 'walk' : DANCE.test(text) ? 'dance' : null);
+
+const REFUSED = "[neutral] Okay, I'll leave it as it is.";
 
 /**
  * One reply, running the tools it asks for along the way. New messages are pushed onto
@@ -227,12 +229,21 @@ export async function converse(messages, { added, tools, runTool, signal, onText
     if (!toolCalls.length) return;
     step.tool_calls = toolCalls.map((call, index) => ({ ...call, id: call.id || `call_${Date.now()}_${index}` }));
     onText?.('\n');
+    let refused = 0;
     for (const call of step.tool_calls) {
       signal?.throwIfAborted();
       let result;
       if (round === MAX_TOOL_ROUNDS) result = 'Not run: too many steps in one reply. Tell them where you got to.';
       else result = await runTool(call);
+      if (String(result).startsWith('Not done:')) refused++;
       added.push({ role: 'tool', tool_call_id: call.id, content: String(result).slice(0, 3000) });
+    }
+    // Left to answer a "No", a small model may claim it did it anyway, so the answer is fixed.
+    if (refused === step.tool_calls.length) {
+      signal?.throwIfAborted();
+      added.push({ role: 'assistant', content: REFUSED });
+      onText?.(REFUSED);
+      return;
     }
   }
 }
@@ -266,7 +277,9 @@ export async function speakUp(character, chat, minutes, { tools, signal } = {}) 
   const messages = [...chatMessages(character, chat), { role: 'user', content: note }];
   const { text } = await ask(messages, { slot: CHAT_SLOT, maxTokens: 80, signal, tools });
   const said = plainText(text).trim();
-  return !said || NOT_WORTH_SAYING.test(said) ? null : { note, text };
+  if (said && !NOT_WORTH_SAYING.test(said)) return { note, text };
+  console.debug(`Stayed quiet: ${JSON.stringify(text)}`);
+  return null;
 }
 
 const SECRET = /password|passcode|\botp\b|\bpin\b|api[ _-]?key|secret|\d{8,}/i;
@@ -300,7 +313,7 @@ export function changeNotes(notes, answer) {
 export function readDiary(answer, limit) {
   const mood = answer.match(/^\s*mood\s*:\s*\[?([a-z]+)/im)?.[1]?.toLowerCase() ?? 'neutral';
   const entry = plainText(answer.replace(/^\s*mood\s*:[\s\S]*$/im, ''))
-    .replace(/^\s*(thought|diary|entry)\s*:\s*/i, '')
+    .replace(/^\s*(diary entry|thought|diary|entry)\s*:\s*/i, '')
     .trim()
     .slice(0, limit);
   return entry ? { entry, mood } : null;

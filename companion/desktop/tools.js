@@ -18,6 +18,7 @@ const TOOLS = [
   tool('close_app', 'Close a program that is open on their PC. It can still ask them about unsaved work.', {
     name: text('The program, for example "notepad" or "chrome", or "all"'),
   }, ['name']),
+  tool('system_info', 'Look up their PC: battery, free disk space, memory and the programs that are open.', {}, []),
   tool('list_folder', 'List the files and folders inside a folder.', {
     path: text('Folder, for example "Desktop" or "C:\\Users"'),
   }, ['path']),
@@ -26,6 +27,7 @@ const TOOLS = [
     folder: text('Where to search; their user folder if empty'),
   }, ['name']),
   tool('read_file', 'Read a text file.', { path: text('The file') }, ['path']),
+  tool('make_folder', 'Create a new folder.', { path: text('The folder, for example "Desktop\\Projects"') }, ['path']),
   tool('write_file', 'Create a text file, or replace or add to one.', {
     path: text('The file, for example "Desktop\\list.txt"'),
     content: text('The text to write'),
@@ -36,7 +38,7 @@ const TOOLS = [
     to: text('The new name, or the folder to move it into'),
   }, ['from', 'to']),
   tool('delete_file', 'Delete a file or folder. It goes to the Recycle Bin.', { path: text('What to delete') }, ['path']),
-  tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as system information, settings, or closing programs.', {
+  tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as changing settings.', {
     command: text('The PowerShell command'),
   }, ['command']),
 ];
@@ -55,16 +57,24 @@ function resolvePath(input, folders, exists = require('node:fs').existsSync) {
   return path.resolve(folders.home, target.replace(/\\/g, path.sep) || '.');
 }
 
-const PATHS = { list_folder: 'path', find_files: 'folder', read_file: 'path', write_file: 'path', delete_file: 'path' };
+const PATHS = { list_folder: 'path', find_files: 'folder', read_file: 'path', make_folder: 'path', write_file: 'path', delete_file: 'path' };
 const LOOKS_FOR = new Set(['list_folder', 'read_file', 'delete_file']); // these need something that exists
 
-/** A name given without its folder: the one of that name on the desktop, in documents or in downloads. */
-function findKnown(file, folders, exists = require('node:fs').existsSync) {
-  const home = path.resolve(folders.home);
-  if (exists(file) || path.dirname(file).toLowerCase() !== home.toLowerCase()) return file;
-  const found = [folders.desktop, folders.documents, folders.downloads]
+/** Where else the same name is: on the desktop, in documents or in downloads. */
+const usualPlaces = (file, folders, exists) =>
+  [folders.desktop, folders.documents, folders.downloads]
     .map((folder) => path.join(folder, path.basename(file)))
-    .filter((candidate) => exists(candidate));
+    .filter((candidate) => candidate !== file && exists(candidate));
+
+/**
+ * A name given without its folder: the one of that name on the desktop, in documents or in downloads.
+ * With `guessed`, one of those folders may also be wrong, as models often guess which.
+ */
+function findKnown(file, folders, exists = require('node:fs').existsSync, guessed = false) {
+  if (exists(file)) return file;
+  const unsure = [folders.home, ...(guessed ? [folders.desktop, folders.documents, folders.downloads] : [])];
+  if (!unsure.some((folder) => path.resolve(folder).toLowerCase() === path.dirname(file).toLowerCase())) return file;
+  const found = usualPlaces(file, folders, exists);
   return found.length === 1 ? found[0] : file;
 }
 
@@ -72,7 +82,7 @@ function findKnown(file, folders, exists = require('node:fs').existsSync) {
 function prepare(name, args, folders, exists) {
   if (name === 'move_file') {
     if (!args.from || !args.to) return args;
-    const from = findKnown(resolvePath(args.from, folders, exists), folders, exists);
+    const from = findKnown(resolvePath(args.from, folders, exists), folders, exists, true);
     const to = String(args.to).trim();
     // A new name alone keeps it where it is.
     const newName = !/[\\/]/.test(to) && !folders[to.toLowerCase()];
@@ -81,7 +91,8 @@ function prepare(name, args, folders, exists) {
   const key = PATHS[name];
   if (!key || !args[key]) return args;
   const file = resolvePath(args[key], folders, exists);
-  return { ...args, [key]: LOOKS_FOR.has(name) ? findKnown(file, folders, exists) : file };
+  // Deleting never guesses a folder.
+  return { ...args, [key]: LOOKS_FOR.has(name) ? findKnown(file, folders, exists, name === 'read_file') : file };
 }
 
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
@@ -95,7 +106,7 @@ async function listFolder(folder) {
       .map(async (entry) => {
         const info = await fs.stat(path.join(folder, entry.name)).catch(() => null);
         const when = info ? info.mtime.toISOString().slice(0, 10) : '';
-        return { folder: entry.isDirectory(), line: entry.isDirectory() ? `${entry.name}\\` : `${entry.name}  ${info ? size(info.size) : ''}  ${when}` };
+        return { folder: entry.isDirectory(), line: entry.isDirectory() ? `${entry.name}\\  (folder)` : `${entry.name}  ${info ? size(info.size) : ''}  ${when}` };
       }),
   );
   rows.sort((a, b) => b.folder - a.folder || a.line.localeCompare(b.line));
@@ -115,7 +126,7 @@ async function findFiles(name, folder) {
     const entries = await fs.readdir(current, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       const full = path.join(current, entry.name);
-      if (entry.name.toLowerCase().includes(wanted)) found.push(entry.isDirectory() ? `${full}\\` : full);
+      if (entry.name.toLowerCase().includes(wanted)) found.push(entry.isDirectory() ? `${full}\\  (folder)` : full);
       if (entry.isDirectory() && depth < 6 && !entry.name.startsWith('.') && !SKIP.test(entry.name)) queue.push([full, depth + 1]);
       if (found.length >= 30) break;
     }
@@ -227,6 +238,19 @@ const SITES = {
 };
 const siteFor = (name) => SITES[name.toLowerCase().replace(/^the\s+/, '').replace(/\s+(web ?site|site|app)$/, '')] ?? null;
 
+// What people ask about their PC, with labels, so that no number can be taken for another.
+const SYSTEM_INFO = `$ErrorActionPreference = 'SilentlyContinue'
+$system = Get-CimInstance Win32_OperatingSystem
+"Computer name: $env:COMPUTERNAME"
+"System: $($system.Caption)"
+$battery = Get-CimInstance Win32_Battery | Select-Object -First 1
+if ($battery) { "Battery: $($battery.EstimatedChargeRemaining)%$(if ($battery.BatteryStatus -in 2,3,6,7,8,9) { ', plugged in' })" }
+else { 'Battery: this PC has no battery' }
+Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { 'Drive {0} {1:N1} GB free of {2:N1} GB' -f $_.DeviceID, ($_.FreeSpace / 1GB), ($_.Size / 1GB) }
+'Memory (RAM): {0:N1} GB free of {1:N1} GB' -f ($system.FreePhysicalMemory / 1MB), ($system.TotalVisibleMemorySize / 1MB)
+$open = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notin 'electron','TextInputHost' } | ForEach-Object { if ($_.Description) { $_.Description } else { $_.ProcessName } } | Sort-Object -Unique)
+"Open programs: $(if ($open) { $open -join ', ' } else { 'none' })"`;
+
 // Asks each window to close, as clicking its X does, so programs can still offer to save.
 const CLOSE_APPS = `$name = $env:COMPANION_TARGET
 $keep = 'electron','llama-server','whisper-server','explorer','TextInputHost','ShellExperienceHost','SearchHost','StartMenuExperienceHost'
@@ -315,12 +339,21 @@ async function runTool(name, args, host, { signal } = {}) {
         if (!wanted) return 'Error: which program?';
         return await powershell(CLOSE_APPS, { COMPANION_TARGET: wanted }, { signal, cwd: folders.home });
       }
+      case 'system_info':
+        return await powershell(SYSTEM_INFO, {}, { signal, cwd: folders.home });
       case 'list_folder':
         return await listFolder(resolvePath(args.path || folders.home, folders));
       case 'find_files':
         return await findFiles(args.name ?? '', resolvePath(args.folder || folders.home, folders));
       case 'read_file':
         return await readFile(resolvePath(args.path, folders));
+      case 'make_folder': {
+        const folder = resolvePath(args.path, folders);
+        const there = await fs.stat(folder).catch(() => null);
+        if (there) return there.isDirectory() ? `The folder ${folder} is already there.` : `Error: there is already a file called ${folder}.`;
+        await fs.mkdir(folder, { recursive: true });
+        return `Made the folder ${folder}.`;
+      }
       case 'write_file': {
         const file = resolvePath(args.path, folders);
         await fs.mkdir(path.dirname(file), { recursive: true });
@@ -346,7 +379,9 @@ async function runTool(name, args, host, { signal } = {}) {
         return `Error: there is no tool called ${name}.`;
     }
   } catch (error) {
-    return `Error: ${error.code === 'ENOENT' ? `not found: ${error.path}` : error.message}`;
+    if (error.code !== 'ENOENT') return `Error: ${error.message}`;
+    const elsewhere = usualPlaces(error.path, folders, require('node:fs').existsSync);
+    return `Error: not found: ${error.path}${elsewhere.length ? `. There is one at ${elsewhere.join(' and ')}.` : ''}`;
   }
 }
 
@@ -363,6 +398,10 @@ function describe(name, args = {}) {
       return `Close ${short(args.name)}`;
     case 'move_file':
       return `Move ${short(args.from)} to ${short(args.to)}`;
+    case 'system_info':
+      return 'Check the battery, disk space, memory and open programs';
+    case 'make_folder':
+      return `Make the folder ${short(args.path)}`;
     case 'list_folder':
       return `Look in ${short(args.path)}`;
     case 'find_files':

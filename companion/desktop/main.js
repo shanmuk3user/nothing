@@ -374,7 +374,7 @@ async function useTool(name, request) {
     const choice = await askApproval({ title: describe(name, args), reason, canAllowAll: settings.freedom === 'ask' });
     if (choice === 'deny' || signal.aborted) {
       logAction(name, args, 'refused');
-      return 'They said no. Do not try it again unless they ask.';
+      return 'Not done: they did not allow it.'; // brain.js looks for "Not done:"
     }
     if (choice === 'always') allowAll = true;
   }

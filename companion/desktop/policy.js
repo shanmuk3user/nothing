@@ -69,6 +69,7 @@ function approvalNeeded(mode, name, args = {}) {
     return null;
   }
   switch (name) {
+    case 'system_info':
     case 'list_folder':
     case 'find_files':
     case 'read_file':
