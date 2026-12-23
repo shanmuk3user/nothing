@@ -3,7 +3,7 @@ name: companion probe
 on:
   push:
     branches: [arena/858d86f4-nothing]
-    paths: ['.github/workflows/companion-probe.yml', 'companion/tests/probe/probe.mjs']
+    paths: ['.github/workflows/companion-probe.yml', 'companion/tests/probe/**']
 permissions:
   contents: write
 jobs:
