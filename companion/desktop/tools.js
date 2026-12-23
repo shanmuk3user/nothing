@@ -121,7 +121,7 @@ catch { "Error: " + $_.Exception.Message }`;
 
 /** Stop a program and everything it started. */
 function killTree(child) {
-  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => {});
+  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {});
   else child.kill('SIGKILL');
 }
 

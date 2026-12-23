@@ -80,6 +80,8 @@ if errorlevel 1 echo That did not work. The app will ask you for a model instead
 echo.
 echo Starting. Your companion appears at the bottom right of your screen.
 echo Right-click it, or use the round icon next to the clock, for everything else.
+rem Without this Electron stays attached to this window, and closing the window would end it.
+set ELECTRON_NO_ATTACH_CONSOLE=1
 start "" runtime\electron-%ELECTRON%\electron.exe %* "%~dp0."
 timeout /t 8 /nobreak >nul
 exit /b 0

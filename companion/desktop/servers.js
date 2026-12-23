@@ -54,7 +54,7 @@ function createServer({ command, args, port, logFile, cwd }) {
     },
     stop() {
       if (!child) return;
-      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => {});
+      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {});
       else child.kill();
       child = null;
     },

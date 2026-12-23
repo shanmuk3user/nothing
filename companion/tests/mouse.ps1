@@ -1,6 +1,10 @@
 # Real mouse and keyboard input for the Windows check, in screen pixels.
 #   mouse.ps1 move X Y | click X Y | drag X Y X2 Y2 | hotkey KEYCODE (with Ctrl+Alt) | front
-param([Parameter(Mandatory)][string]$Action, [int]$X, [int]$Y, [int]$X2, [int]$Y2)
+#             under X Y (which program's window is there) | windows PROGRAM (its windows and styles)
+param([Parameter(Mandatory)][string]$Action, [string]$First, [int]$Y, [int]$X2, [int]$Y2)
+$Program = $First
+$X = 0
+[int]::TryParse($First, [ref]$X) | Out-Null
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -10,11 +14,38 @@ public static class In {
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int x; public int y; }
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left; public int top; public int right; public int bottom; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
+  public delegate bool Each(IntPtr window, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(Each each, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+  public static System.Collections.Generic.List<IntPtr> All() {
+    var list = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows((window, extra) => { list.Add(window); return true; }, IntPtr.Zero);
+    return list;
+  }
 }
 '@
 function Move($px, $py) { [In]::SetCursorPos($px, $py) | Out-Null; [In]::mouse_event(1, 0, 0, 0, [IntPtr]::Zero) }
 function Down { [In]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero) }
 function Up { [In]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+function Owner($window) {
+  $id = 0
+  [In]::GetWindowThreadProcessId($window, [ref]$id) | Out-Null
+  (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+}
+function Describe($window) {
+  $class = New-Object System.Text.StringBuilder 200
+  [In]::GetClassName($window, $class, 200) | Out-Null
+  $rect = New-Object In+Rect
+  [In]::GetWindowRect($window, [ref]$rect) | Out-Null
+  '{0} {1} at {2},{3} {4}x{5} style {6:X8}' -f (Owner $window), $class, $rect.left, $rect.top, ($rect.right - $rect.left), ($rect.bottom - $rect.top), [In]::GetWindowLong($window, -20)
+}
 switch ($Action) {
   'move' { Move $X $Y }
   'click' { Move $X $Y; Start-Sleep -Milliseconds 900; Down; Start-Sleep -Milliseconds 80; Up }
@@ -33,5 +64,15 @@ switch ($Action) {
     $id = 0
     [In]::GetWindowThreadProcessId([In]::GetForegroundWindow(), [ref]$id) | Out-Null
     (Get-Process -Id $id).ProcessName
+  }
+  'under' {
+    $point = New-Object In+Point
+    $point.x = $X; $point.y = $Y
+    Describe ([In]::GetAncestor([In]::WindowFromPoint($point), 2))
+  }
+  'windows' {
+    foreach ($window in [In]::All()) {
+      if ([In]::IsWindowVisible($window) -and (Owner $window) -eq $Program) { Describe $window }
+    }
   }
 }
