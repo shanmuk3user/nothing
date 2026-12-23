@@ -311,7 +311,10 @@ if (-not $pressed) {
   if ($box.IsEmpty -or $element.Current.IsOffscreen) { "Error: ""$($best.Name)"" in $where cannot be pressed."; return }
   [Desk]::Click([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
 }
-"Clicked ""$($best.Name)"" in $where."
+# Say when that closed the program, as "Don't Save" does: otherwise it is a guess what happened.
+Start-Sleep -Milliseconds 600
+$gone = -not (Get-Windows | Where-Object { $_.Name -eq $target.Name })
+"Clicked ""$($best.Name)"" in $where.$(if ($gone) { ' It has closed.' })"
 `;
 
 const READ = String.raw`

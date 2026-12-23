@@ -119,6 +119,7 @@ export async function modelReady(page) {
 /** Type a message, wait for the whole turn and report what happened. `answer` presses a button on a question. */
 export async function send(page, text, { answer = 'Allow', limit = 900 } = {}) {
   await page.evaluate(() => document.getElementById('panel').hidden && document.getElementById('open-chat').click());
+  await page.evaluate(() => document.getElementById('chat-view').hidden && document.querySelector('[data-back]:not([hidden] *)')?.click());
   await sleep(400);
   const began = Date.now();
   const earlier = await page.evaluate(() => [...document.querySelectorAll('#log li.assistant')].filter((li) => li.textContent).length);

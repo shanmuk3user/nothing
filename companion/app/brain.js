@@ -71,6 +71,7 @@ export async function loadCharacter(id, custom = []) {
     persona: fill(persona),
     rules: fill(parts.rules),
     self: fill(parts.self),
+    memory: fill(parts.memory),
   };
 }
 
@@ -316,10 +317,16 @@ export async function speakUp(character, chat, minutes, { tools, signal } = {}) 
 
 const SECRET = /password|passcode|\botp\b|\bpin\b|api[ _-]?key|secret|\d{8,}/i;
 // Small models like to note down what was asked; those are not facts about the person.
-const NOT_A_FACT = /^(they|the user|user|[A-Z][a-z]+) (asked|wanted to know|said hello|said goodbye|went to sleep|greeted)/i;
+const NOT_A_FACT = /^(they|the (user|person)|user|[A-Z][a-z]+) (has )?(asked|wanted to know|said hello|said goodbye|went to sleep|greeted)/i;
 
-/** Apply the model's "new: …", "3: …" and "3: FORGET" lines to the notes. */
-export function changeNotes(notes, answer) {
+/**
+ * Apply the model's "new: …", "3: …" and "3: FORGET" lines to the notes. The model also likes to
+ * note what it said itself, or take its own name for theirs; `name` and what they said catch that.
+ */
+export function changeNotes(notes, answer, { name = '', said = '' } = {}) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const theirName = new RegExp(`\\b(my name is|call me|i am|i'?m) ${escaped}\\b`, 'i').test(said);
+  const aboutMe = name && !theirName ? new RegExp(`^${escaped}\\b|\\bname is ${escaped}\\b`, 'i') : null;
   const next = [...notes];
   const forgotten = new Set();
   for (const raw of answer.split('\n')) {
@@ -327,7 +334,7 @@ export function changeNotes(notes, answer) {
     const added = line.match(/^new\s*:\s*(.+)$/i);
     const changed = line.match(/^(\d+)\s*:\s*(.+)$/);
     const fact = (added?.[1] ?? changed?.[2] ?? '').trim().slice(0, 150);
-    if (!fact || /^none\.?$/i.test(fact) || NOT_A_FACT.test(fact)) continue;
+    if (!fact || /^none\.?$/i.test(fact) || NOT_A_FACT.test(fact) || aboutMe?.test(fact)) continue;
     if (changed) {
       const index = Number(changed[1]) - 1;
       if (index < 0 || index >= notes.length) continue;
@@ -390,7 +397,10 @@ export async function reflect(character, chat, signal) {
     { slot: SIDE_SLOT, maxTokens: 140, temperature: 0.7, signal },
   );
   return {
-    notes: changeNotes(chat.notes, notes.text),
+    notes: changeNotes(chat.notes, notes.text, {
+      name: character.name,
+      said: unread.filter((m) => m.role === 'user' && !m.hidden).map((m) => m.content).join('\n'),
+    }),
     entry: readDiary(diary.text, character.body.diary.max_entry_characters),
   };
 }

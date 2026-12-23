@@ -168,6 +168,13 @@ test('notes keep facts, not the things that were asked', () => {
   assert.deepEqual(notes, ['Has a cat named Miso', 'Their maths exam is on Friday.']);
 });
 
+test('notes are about them, not the character', () => {
+  const answer = "new: The person's name is Nova.\nnew: Nova suggested a word game.\nnew: The person asked for the capital of France.\nnew: Their name is Sam.";
+  assert.deepEqual(changeNotes([], answer, { name: 'Nova', said: 'hi nova, what is the capital of France?' }), ['Their name is Sam.']);
+  // Unless that is their name too.
+  assert.deepEqual(changeNotes([], "new: The person's name is Nova.", { name: 'Nova', said: "I'm Nova as well" }), ["The person's name is Nova."]);
+});
+
 test('a stopped turn leaves no unanswered tool call', () => {
   const added = tidy([
     { role: 'assistant', content: '', tool_calls: [{ id: 'a' }, { id: 'b' }] },

@@ -273,10 +273,13 @@ Start-Process explorer.exe ('"' + $env:COMPANION_LINK + '"')`,
 }
 
 /** From the menu or the settings: give or take administrator rights. The app starts again. */
+let changingRights = false; // one Windows question at a time
 async function setAdmin(on) {
+  if (changingRights) return;
   settings.admin = on;
   saveSettings();
   if (on === elevated) return tray?.setContextMenu(buildMenu());
+  changingRights = true;
   await Promise.all([chatServer?.stop(), speechServer?.stop()]);
   if (on) {
     if (await startElevated()) return app.quit();
@@ -285,6 +288,7 @@ async function setAdmin(on) {
     tell('command', 'admin', false);
     tell('command', 'notice', 'Windows did not give me administrator rights.');
     tray?.setContextMenu(buildMenu());
+    changingRights = false;
     startChat();
   } else {
     await startPlain();

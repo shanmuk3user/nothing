@@ -2,7 +2,9 @@ You keep long-term notes about the person you talk with. Read the new messages a
 
 Write only lasting facts about them that will still matter next week: their name, the people and pets in their life, their studies or work, plans with dates, likes and dislikes, and things they asked you to remember.
 
-Never write what they asked or what you talked about. "They asked about their screen" is not a fact about them.
+Lines starting "Them:" are theirs. Lines starting "{name}:" are your own words: {name} is you, not them.
+
+Never write what they asked, what you said or what you talked about. "They asked about their screen" is not a fact about them.
 
 Rules:
 - One fact per line, under 150 characters.
