@@ -1,0 +1,41 @@
+# Temporary experiment: which prompt design makes the real model use its tools.
+name: companion probe
+on:
+  push:
+    branches: [arena/858d86f4-nothing]
+    paths: ['.github/workflows/companion-probe.yml', 'companion/tests/probe/**']
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, rules, textshots, historyshots, forced, thinking]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Model and runner
+        run: |
+          mkdir -p /tmp/llm results
+          curl -sfL https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz | tar -xz -C /tmp/llm
+          curl -sfL -o /tmp/llm/model.gguf https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/347eef722ec7f151f37d1ef0b5c7c77d8de4efcb/gemma-4-E2B_q4_0-it.gguf
+          echo "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634  /tmp/llm/model.gguf" | sha256sum -c
+      - name: Ask the model
+        run: |
+          server=$(find /tmp/llm -name llama-server -type f | head -1)
+          off="--reasoning off"
+          if [ "${{ matrix.variant }}" = thinking ]; then off=""; fi
+          LD_LIBRARY_PATH=$(dirname "$server") "$server" -m /tmp/llm/model.gguf --no-mmproj --host 127.0.0.1 --port 8713 \
+            -c 16384 -np 2 -t 3 --poll 0 $off --cache-ram 1024 > results/server-${{ matrix.variant }}.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8713/health >/dev/null && break; sleep 2; done
+          node companion/tests/probe/probe.mjs ${{ matrix.variant }} results
+      - if: always()
+        name: Hand the results back
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./companion/tests/report.ps1

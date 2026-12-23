@@ -81,6 +81,9 @@ function chatModel() {
   return found ? path.join(folder, found) : null;
 }
 
+/** Relative to the app folder when inside it: not every program can open a path with unusual letters. */
+const local = (file) => (file.startsWith(root + path.sep) ? path.relative(root, file) : file);
+
 const modelFile = (character) =>
   [
     character && userFile('models', `${character}.vrm`),
@@ -138,7 +141,7 @@ function setServerState(state, text) {
 
 async function startChat() {
   const model = chatModel();
-  const source = model ? ['-m', model] : ['-hf', 'google/gemma-4-E2B-it-qat-q4_0-gguf', '-hff', 'gemma-4-E2B_q4_0-it.gguf'];
+  const source = model ? ['-m', local(model)] : ['-hf', 'google/gemma-4-E2B-it-qat-q4_0-gguf', '-hff', 'gemma-4-E2B_q4_0-it.gguf'];
   chatServer?.stop();
   chatServer = createServer({
     command: inRuntime('llama-', 'llama-server.exe'),
@@ -172,7 +175,7 @@ async function startChat() {
 async function transcribe(wav) {
   speechServer ??= createServer({
     command: inRuntime('whisper-', 'whisper-server.exe'),
-    args: ['-m', path.join(runtime, 'models', 'ggml-base.en.bin'), '--host', '127.0.0.1', '--port', String(SPEECH_PORT), '-t', String(threads), '-l', 'en', '-sns'],
+    args: ['-m', local(path.join(runtime, 'models', 'ggml-base.en.bin')), '--host', '127.0.0.1', '--port', String(SPEECH_PORT), '-t', String(threads), '-l', 'en', '-sns'],
     port: SPEECH_PORT,
     logFile: userFile('whisper.log'),
     cwd: root,
@@ -324,8 +327,18 @@ let approvalId = 0;
 let allowAll = false; // "Allow everything until I quit"
 let running = new AbortController();
 
-const folders = () =>
-  Object.fromEntries(['home', 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos'].map((name) => [name, app.getPath(name)]));
+function folders() {
+  const home = app.getPath('home');
+  const found = { home };
+  for (const name of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
+    try {
+      found[name] = app.getPath(name);
+    } catch {
+      found[name] = path.join(home, name[0].toUpperCase() + name.slice(1));
+    }
+  }
+  return found;
+}
 
 const pcFacts = () => {
   const places = folders();
