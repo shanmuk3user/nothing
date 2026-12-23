@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build a character card from the text files in character/.
+"""Build a character card from one of the characters in characters/.
 
     python make_card.py                        card/card.json and card/<name>.zip
     python make_card.py --model my-model.vrm   the zip also carries your 3D model
+    python make_card.py --character rex        another character than Nova
 
 card.json is a standard "chara_card_v3" card. The zip is AIRI's card package.
 Needs only Python 3.8 or newer.
@@ -22,17 +23,20 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8-sig").strip()
 
 
-def build_card():
-    match = re.match(r"---\n(.*?)\n---\n(.*)", read("character/persona.md"), re.S)
+def build_card(character):
+    persona = f"characters/{character}/persona.md"
+    if not (ROOT / persona).is_file():
+        raise SystemExit(f"No such character: {character}")
+    match = re.match(r"---\n(.*?)\n---\n(.*)", read(persona), re.S)
     if not match:
-        raise SystemExit("character/persona.md must start with a --- block holding name and greeting.")
+        raise SystemExit(f"{persona} must start with a --- block holding name and greeting.")
     meta = {}
     for line in match[1].splitlines():
         key, _, value = line.partition(":")
         meta[key.strip()] = value.strip()
     name = meta.get("name")
     if not name:
-        raise SystemExit("character/persona.md has no name.")
+        raise SystemExit(f"{persona} has no name.")
 
     def fill(text):
         return text.strip().replace("{name}", name)
@@ -43,9 +47,9 @@ def build_card():
         "data": {
             "name": name,
             "description": fill(match[2]),
-            "personality": fill(read("character/speaking-style.md")),
+            "personality": fill(read("characters/how-to-talk.md")),
             "scenario": "",
-            "system_prompt": fill(read("character/self-awareness.md")),
+            "system_prompt": fill(read("behaviour/self-awareness.md")),
             "post_history_instructions": "",
             "first_mes": fill(meta.get("greeting", "")),
             "alternate_greetings": [],
@@ -77,9 +81,10 @@ def check_vrm(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, help="your .vrm file")
+    parser.add_argument("--character", default="nova", help="folder name in characters/")
     args = parser.parse_args()
 
-    card = build_card()
+    card = build_card(args.character)
     card_json = json.dumps(card, indent=2, ensure_ascii=False) + "\n"
     manifest = {
         "format": "airi-character-card",

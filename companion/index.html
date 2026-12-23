@@ -2,55 +2,108 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' app:; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data: http://127.0.0.1:8713; worker-src 'self' blob:"
+    />
     <title>Companion</title>
-    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="app/style.css" />
     <script type="module" src="app/main.js"></script>
   </head>
   <body>
-    <main id="stage">
-      <canvas id="view" aria-label="Your companion"></canvas>
-      <div id="empty" hidden>
-        <p><strong>Drop your <code>.vrm</code> model here</strong></p>
-        <p>It stays on this computer.</p>
-        <button type="button" data-choose-model>Choose a file</button>
+    <main id="pet">
+      <div id="bubble" class="solid" hidden><p id="bubble-text" role="status"></p></div>
+      <div id="card" class="solid" role="dialog" aria-labelledby="card-title" hidden>
+        <p id="card-title"></p>
+        <pre id="card-detail"></pre>
+        <p id="card-note"></p>
+        <div id="card-buttons"></div>
       </div>
+      <canvas id="view" aria-label="Your companion. Drag to move, click to chat, scroll to resize."></canvas>
+      <nav id="dock" class="solid" aria-label="Companion controls" hidden>
+        <button type="button" data-talk title="Talk (Ctrl+Alt+Space)" aria-label="Talk">
+          <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9Z" /></svg>
+        </button>
+        <button type="button" id="open-chat" title="Chat (Ctrl+Alt+C)" aria-label="Chat">
+          <svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" /></svg>
+        </button>
+        <button type="button" id="more" title="More" aria-label="More">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+        </button>
+      </nav>
+      <button type="button" id="grip" class="solid" title="Drag to resize" aria-label="Drag to resize" hidden>
+        <svg viewBox="0 0 24 24"><path d="M5 19h6v-2H8.4L17 8.4V11h2V5h-6v2h2.6L7 15.6V13H5Z" /></svg>
+      </button>
     </main>
 
-    <aside>
+    <aside id="panel" class="solid" hidden>
       <header>
-        <h1 data-name>Companion</h1>
+        <select id="character" aria-label="Character"></select>
+        <button type="button" id="hands-free" aria-pressed="false" title="Keep listening, without pressing anything">Hands-free</button>
         <button type="button" id="open-settings">Settings</button>
+        <button type="button" id="close-panel" aria-label="Close chat">✕</button>
       </header>
-      <ol id="log" aria-live="polite"></ol>
-      <p id="status" role="status"></p>
-      <form id="form">
-        <input id="input" autocomplete="off" placeholder="Say something" aria-label="Your message" />
-        <button type="submit">Send</button>
-      </form>
-    </aside>
 
-    <dialog id="settings">
-      <form method="dialog">
-        <header>
-          <h2>Settings</h2>
-          <button>Close</button>
-        </header>
+      <section id="chat-view">
+        <ol id="log" aria-live="polite"></ol>
+        <p id="status" role="status"></p>
+        <form id="form">
+          <button type="button" data-talk title="Talk" aria-label="Talk">
+            <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9Z" /></svg>
+          </button>
+          <input id="input" autocomplete="off" placeholder="Say something" aria-label="Your message" />
+          <button type="submit">Send</button>
+        </form>
+      </section>
+
+      <section id="settings-view" hidden>
+        <div class="title"><h2>Settings</h2><button type="button" data-back>Done</button></div>
         <label>Voice <select id="voice"></select></label>
         <label class="row"><input type="checkbox" id="muted" /> Mute the voice</label>
-        <button type="button" data-choose-model>Change the 3D model</button>
-        <h3>What <span data-name>it</span> remembers about you</h3>
+        <label class="row"><input type="checkbox" id="walk" /> Walk around the desktop</label>
+        <label>Access to my PC
+          <select id="freedom">
+            <option value="full">Full freedom: act without asking</option>
+            <option value="ask">Ask me before changing anything</option>
+            <option value="off">Chat only, no access</option>
+          </select>
+        </label>
+        <div class="row">
+          <button type="button" id="model-all">Change 3D model</button>
+          <button type="button" id="model-one">Only for <span data-name></span></button>
+        </div>
+        <div class="row">
+          <button type="button" id="new-character">New character</button>
+          <button type="button" id="edit-character" hidden>Edit this character</button>
+        </div>
+        <h3>What <span data-name></span> remembers about you</h3>
         <ul id="notes"></ul>
         <h3>Diary</h3>
         <ul id="diary"></ul>
         <div class="row">
-          <button type="button" id="clear-chat">Clear the chat</button>
+          <button type="button" id="clear-chat">Clear this chat</button>
           <button type="button" id="forget-all">Forget everything</button>
+          <button type="button" id="open-logs">Open logs</button>
         </div>
         <p class="credit">Idle poses adapted from The 100STYLE Dataset - Ian Mason (CC BY 4.0).</p>
-      </form>
-    </dialog>
-    <input type="file" id="file" accept=".vrm" hidden />
+      </section>
+
+      <section id="character-view" hidden>
+        <form id="character-form">
+          <div class="title"><h2>Character</h2><button type="button" data-back>Cancel</button></div>
+          <label>Name <input name="name" required maxlength="30" /></label>
+          <label>In a few words <input name="about" maxlength="60" placeholder="Calm and curious" /></label>
+          <label>Personality
+            <textarea name="persona" required maxlength="1500" rows="7" placeholder="You love astronomy and terrible puns. You are calm and encouraging..."></textarea>
+          </label>
+          <label>First words <input name="greeting" maxlength="150" placeholder="Hi! What's new?" /></label>
+          <label>Voice <select name="voice"></select></label>
+          <div class="row">
+            <button type="submit">Save</button>
+            <button type="button" id="delete-character" hidden>Delete</button>
+          </div>
+        </form>
+      </section>
+    </aside>
   </body>
 </html>

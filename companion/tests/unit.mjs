@@ -1,0 +1,113 @@
+// Checks that need no Windows and no model: node --test companion/tests/unit.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createSpeechDetector, wav } from '../app/listen.js';
+import { changeNotes, tidy } from '../app/brain.js';
+
+const require = createRequire(import.meta.url);
+const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
+const { layout, clampAnchor, defaultHeight, clampHeight } = require('../desktop/geometry.js');
+
+test('looking runs freely in ask mode, changing asks', () => {
+  for (const command of [
+    'Get-ChildItem $env:USERPROFILE\\Downloads',
+    'Get-Process | Sort-Object CPU -Descending | Select-Object -First 5',
+    'ipconfig /all',
+    'dir; whoami',
+  ]) assert.equal(isReadOnly(command), true, command);
+  for (const command of [
+    'Remove-Item a.txt',
+    'Get-ChildItem | Remove-Item',
+    'Get-ChildItem | ForEach-Object Delete',
+    'Get-ChildItem | % { $_.Delete() }',
+    'echo hi > a.txt',
+    'Stop-Process -Name chrome',
+    'ipconfig /release',
+    'Get-Item (Remove-Item a.txt)',
+    'Get-Content a.txt & calc',
+  ]) assert.equal(isReadOnly(command), false, command);
+  assert.equal(approvalNeeded('ask', 'read_file', { path: 'a.txt' }), null);
+  assert.equal(approvalNeeded('ask', 'open', { target: 'notepad' }), null);
+  assert.equal(approvalNeeded('ask', 'open', { target: 'youtube.com' }), null);
+  assert.equal(approvalNeeded('ask', 'open', { target: 'https://example.com/setup.exe' }), null);
+  assert.ok(approvalNeeded('ask', 'open', { target: 'C:\\tools\\thing.com' }));
+  assert.ok(approvalNeeded('ask', 'open', { target: 'cleanup.bat' }));
+  assert.ok(approvalNeeded('ask', 'open', { target: 'C:\\Users\\me\\Downloads\\setup.exe' }));
+  assert.ok(approvalNeeded('ask', 'write_file', { path: 'a.txt', content: 'x' }));
+  assert.ok(approvalNeeded('ask', 'delete_file', { path: 'a.txt' }));
+});
+
+test('full freedom only stops at wiping drives or whole folders', () => {
+  for (const command of [
+    'Remove-Item -Recurse -Force C:\\',
+    'rm -r -fo $env:USERPROFILE',
+    'Remove-Item "C:\\Users\\Asha\\Documents" -Recurse',
+    'del /s /q D:\\*',
+    'Remove-Item ~\\Downloads\\* -Force',
+    'format D: /q',
+    'Clear-Disk -Number 1 -RemoveData',
+    'vssadmin delete shadows /all',
+  ]) assert.equal(isCatastrophic(command), true, command);
+  for (const command of [
+    'Remove-Item $env:USERPROFILE\\Desktop\\old.txt',
+    'Get-ChildItem C:\\',
+    'del C:\\Users\\Asha\\Desktop\\notes.txt',
+    'Format-Table',
+    'mkdir C:\\stuff',
+  ]) assert.equal(isCatastrophic(command), false, command);
+  assert.equal(approvalNeeded('full', 'run_powershell', { command: 'shutdown /s /t 60' }), null);
+  assert.equal(approvalNeeded('full', 'delete_file', { path: 'Desktop\\a.txt' }), null);
+  assert.ok(approvalNeeded('full', 'delete_file', { path: 'C:\\Users\\Asha\\Documents' }));
+  assert.equal(isBigFolder('C:\\Users\\Asha\\Documents\\taxes.pdf'), false);
+});
+
+test('the window is built around the feet and stays on screen', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1032 };
+  const height = defaultHeight(area);
+  assert.equal(height, 464);
+  assert.equal(clampHeight(5000, area), 862);
+  const closed = layout({ x: 1700, y: 1032 }, height, false, area);
+  assert.equal(closed.bounds.y + closed.bounds.height, 1032);
+  assert.equal(closed.bounds.x + closed.bounds.width / 2, 1700);
+  const open = layout({ x: 1700, y: 1032 }, height, true, area);
+  assert.equal(open.view.panel.side, 'left');
+  // The character stays where it was while the panel opens beside it.
+  assert.equal(open.bounds.x + open.view.petLeft, closed.bounds.x);
+  assert.equal(open.bounds.y + open.view.petTop, closed.bounds.y);
+  assert.ok(open.bounds.x >= 0 && open.bounds.y >= 0);
+  const high = layout({ x: 200, y: 300 }, height, true, area);
+  assert.equal(high.view.panel.side, 'right');
+  assert.ok(high.bounds.y >= 0);
+  assert.equal(high.bounds.y + high.view.petTop + high.view.petHeight, 300);
+  assert.deepEqual(clampAnchor({ x: -50, y: 5000 }, height, area), { x: 93, y: 1032 });
+});
+
+test('speech is cut out between silences', () => {
+  const said = [];
+  const detector = createSpeechDetector({ onSpeech: (samples) => said.push(samples), once: true });
+  const frame = (level) => Float32Array.from({ length: 320 }, (_, i) => (i % 2 ? level : -level));
+  for (let i = 0; i < 50; i++) detector.push(frame(0.002)); // room noise
+  for (let i = 0; i < 100; i++) detector.push(frame(0.1)); // 2 s of talking
+  for (let i = 0; i < 60; i++) detector.push(frame(0.002));
+  assert.equal(said.length, 1);
+  const seconds = said[0].length / 16000;
+  assert.ok(seconds > 2 && seconds < 3.5, `${seconds}`);
+  const file = new Uint8Array(wav(said[0]));
+  assert.equal(String.fromCharCode(...file.slice(0, 4)), 'RIFF');
+  assert.equal(file.length, 44 + said[0].length * 2);
+});
+
+test('notes keep facts, not the things that were asked', () => {
+  const notes = changeNotes(['Has a cat'], 'new: Arjun asked what to do tonight\nnew: Their maths exam is on Friday.\n1: Has a cat named Miso');
+  assert.deepEqual(notes, ['Has a cat named Miso', 'Their maths exam is on Friday.']);
+});
+
+test('a stopped turn leaves no unanswered tool call', () => {
+  const added = tidy([
+    { role: 'assistant', content: '', tool_calls: [{ id: 'a' }, { id: 'b' }] },
+    { role: 'tool', tool_call_id: 'a', content: 'done' },
+    { role: 'assistant', content: '' },
+  ]);
+  assert.deepEqual(added.map((m) => m.tool_call_id ?? m.role), ['assistant', 'b', 'a']);
+});

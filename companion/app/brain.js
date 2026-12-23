@@ -1,10 +1,16 @@
-// The character (read from character/ and behaviour/), the prompt, and the calls
-// to the chat model running on this computer.
+// The characters (read from characters/ and behaviour/), the prompt, and the calls
+// to the chat model running on this computer, including its use of PC tools.
 
 import { plainText } from './reply.js';
 
 const CHAT_SLOT = 0; // the server keeps the conversation read in here, so later replies start sooner
 const SIDE_SLOT = 1; // memory and diary work, so it does not push the conversation out
+const MAX_TOOL_ROUNDS = 6; // in one reply
+
+let server = 'http://127.0.0.1:8713';
+export function setServer(url) {
+  server = url;
+}
 
 async function read(path) {
   const response = await fetch(path, { cache: 'no-store' });
@@ -12,12 +18,26 @@ async function read(path) {
   return (await response.text()).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
 }
 
-export async function loadCharacter() {
-  const [persona, style, self, tags, body, memory, diary, quiet] = await Promise.all(
+export function readPersona(text, path = 'persona.md') {
+  const match = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!match) throw new Error(`${path} must start with a --- block holding name and greeting.`);
+  const meta = Object.fromEntries(
+    match[1].split('\n').map((line) => {
+      const colon = line.indexOf(':');
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+    }),
+  );
+  return { meta, persona: match[2].trim() };
+}
+
+let shared = null;
+async function loadShared() {
+  if (shared) return shared;
+  const [rules, self, pc, tags, body, memory, diary, quiet] = await Promise.all(
     [
-      'character/persona.md',
-      'character/speaking-style.md',
-      'character/self-awareness.md',
+      'characters/how-to-talk.md',
+      'behaviour/self-awareness.md',
+      'behaviour/pc-access.md',
       'behaviour/body-tags.md',
       'behaviour/body.json',
       'behaviour/memory.md',
@@ -25,28 +45,32 @@ export async function loadCharacter() {
       'behaviour/quiet-time.md',
     ].map(read),
   );
-  const match = persona.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-  if (!match) throw new Error('character/persona.md must start with a --- block holding name and greeting.');
-  const meta = Object.fromEntries(
-    match[1].split('\n').map((line) => {
-      const colon = line.indexOf(':');
-      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
-    }),
-  );
+  shared = { rules, self, pc, tags, memory, diary, quiet, body: JSON.parse(body) };
+  return shared;
+}
+
+/** A built-in character from characters/<id>/persona.md, or one the user made in the app. */
+export async function loadCharacter(id, custom = []) {
+  const own = custom.find((candidate) => candidate.id === id);
+  const { meta, persona } = own
+    ? {
+        meta: own,
+        persona: `You are {name}, an adult AI companion. You live on the computer of the person you are talking with, and you have a 3D body on their desktop.\n\n${own.persona}`,
+      }
+    : readPersona(await read(`characters/${id}/persona.md`), `characters/${id}/persona.md`);
+  const parts = await loadShared();
   const name = meta.name || 'Companion';
   const fill = (text) => text.trim().replaceAll('{name}', name);
   return {
+    ...parts,
+    id,
     name,
+    about: meta.about || '',
     greeting: fill(meta.greeting || ''),
     voices: (meta.voice || '').split(',').map((voice) => voice.trim().toLowerCase()).filter(Boolean),
-    persona: fill(match[2]),
-    style: fill(style),
-    self: fill(self),
-    tags,
-    memory,
-    diary,
-    quiet,
-    body: JSON.parse(body),
+    persona: fill(persona),
+    rules: fill(parts.rules),
+    self: fill(parts.self),
   };
 }
 
@@ -64,10 +88,17 @@ export function recall({ notes, diary }) {
   recalled = { notes: [...notes], diary: [...diary] };
 }
 
+/** Facts about the PC when it has tools, or null when it may not touch the PC. */
+let pc = null;
+export function setPc(facts) {
+  pc = facts;
+}
+
 /** Everything the model is told before the conversation. */
-export function chatMessages(character, store) {
+export function chatMessages(character, chat) {
   const { notes, diary } = recalled;
-  const parts = [character.persona, character.style, character.self, character.tags];
+  const access = pc ? `${character.pc}\n\n${pc}` : 'You cannot see or change anything on their PC.';
+  const parts = [character.persona, character.rules, character.self, access, character.tags];
   if (notes.length) {
     parts.push(`Notes you keep about them:\n${notes.map((note) => `- ${note}`).join('\n')}`);
   }
@@ -76,17 +107,23 @@ export function chatMessages(character, store) {
   }
   return [
     { role: 'system', content: parts.join('\n\n') },
-    ...store.history.map(({ role, content }) => ({ role, content })),
+    ...chat.history.map(({ role, content, tool_calls, tool_call_id }) => ({
+      role,
+      content,
+      ...(tool_calls && { tool_calls }),
+      ...(tool_call_id && { tool_call_id }),
+    })),
   ];
 }
 
-async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onText }) {
-  const response = await fetch('v1/chat/completions', {
+async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onText, tools }) {
+  const response = await fetch(`${server}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
     body: JSON.stringify({
       messages,
+      ...(tools?.length && { tools }),
       stream: true,
       max_tokens: maxTokens,
       temperature,
@@ -107,42 +144,98 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
   const decoder = new TextDecoder();
   let pending = '';
   let text = '';
+  const toolCalls = [];
+  const done = () => ({ text, toolCalls: toolCalls.filter(Boolean) });
   for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return text;
+    const { value, done: ended } = await reader.read();
+    if (ended) return done();
     pending += decoder.decode(value, { stream: true });
     const lines = pending.split('\n');
     pending = lines.pop();
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
-      if (data === '[DONE]') return text;
+      if (data === '[DONE]') return done();
       const event = JSON.parse(data);
       if (event.error) throw new Error(event.error.message);
-      const piece = event.choices?.[0]?.delta?.content;
-      if (piece) {
-        text += piece;
-        onText?.(piece);
+      const delta = event.choices?.[0]?.delta;
+      if (delta?.content) {
+        text += delta.content;
+        onText?.(delta.content);
+      }
+      for (const part of delta?.tool_calls ?? []) {
+        const call = (toolCalls[part.index ?? 0] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+        if (part.id) call.id = part.id;
+        if (part.function?.name) call.function.name += part.function.name;
+        if (part.function?.arguments) call.function.arguments += part.function.arguments;
       }
     }
   }
 }
 
-export const reply = (messages, options) => ask(messages, { slot: CHAT_SLOT, maxTokens: 300, ...options });
+/**
+ * One reply, running the tools it asks for along the way. New messages are pushed onto
+ * `added` as they happen, so an interrupted turn still records what was done.
+ */
+export async function converse(messages, { added, tools, runTool, signal, onText }) {
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    let said = '';
+    const step = { role: 'assistant', content: '' };
+    added.push(step);
+    const { toolCalls } = await ask([...messages, ...added.slice(0, -1)], {
+      slot: CHAT_SLOT,
+      maxTokens: tools?.length ? 500 : 300,
+      temperature: tools?.length ? 0.7 : 0.9,
+      signal,
+      tools,
+      onText(piece) {
+        said += piece;
+        step.content = said;
+        onText?.(piece);
+      },
+    });
+    if (!toolCalls.length) return;
+    step.tool_calls = toolCalls.map((call, index) => ({ ...call, id: call.id || `call_${Date.now()}_${index}` }));
+    onText?.('\n');
+    for (const call of step.tool_calls) {
+      signal?.throwIfAborted();
+      let result;
+      if (round === MAX_TOOL_ROUNDS) result = 'Not run: too many steps in one reply. Tell them where you got to.';
+      else result = await runTool(call);
+      added.push({ role: 'tool', tool_call_id: call.id, content: String(result).slice(0, 3000) });
+    }
+  }
+}
+
+/** After a stop, every tool call needs an answer, or the model's template rejects the history. */
+export function tidy(added) {
+  const answered = new Set(added.filter((m) => m.role === 'tool').map((m) => m.tool_call_id));
+  const tidied = [];
+  for (const message of added) {
+    if (message.role === 'assistant' && !message.content && !message.tool_calls) continue;
+    tidied.push(message);
+    for (const call of message.tool_calls ?? []) {
+      if (!answered.has(call.id)) tidied.push({ role: 'tool', tool_call_id: call.id, content: 'Stopped before it finished.' });
+    }
+  }
+  return tidied;
+}
 
 /** Have the model read the conversation ahead of time, so the next reply starts sooner. */
 export const warmUp = (messages, options) => ask(messages, { slot: CHAT_SLOT, maxTokens: 1, ...options });
 
 /** After a silence: one sentence worth saying, or null. */
-export async function speakUp(character, store, minutes, signal) {
+export async function speakUp(character, chat, minutes, { tools, signal } = {}) {
   const note = `${stamp()} ${character.quiet.replace('{minutes}', minutes)}`;
-  const messages = [...chatMessages(character, store), { role: 'user', content: note }];
-  const text = await ask(messages, { slot: CHAT_SLOT, maxTokens: 80, signal });
+  const messages = [...chatMessages(character, chat), { role: 'user', content: note }];
+  const { text } = await ask(messages, { slot: CHAT_SLOT, maxTokens: 80, signal, tools });
   const said = plainText(text).trim();
   return !said || /^["'*]*silent\b/i.test(said) ? null : { note, text };
 }
 
 const SECRET = /password|passcode|\botp\b|\bpin\b|api[ _-]?key|secret|\d{8,}/i;
+// Small models like to note down what was asked; those are not facts about the person.
+const NOT_A_FACT = /^(they|the user|user|[A-Z][a-z]+) (asked|wanted to know|said hello|said goodbye|went to sleep|greeted)/i;
 
 /** Apply the model's "new: …", "3: …" and "3: FORGET" lines to the notes. */
 export function changeNotes(notes, answer) {
@@ -153,7 +246,7 @@ export function changeNotes(notes, answer) {
     const added = line.match(/^new\s*:\s*(.+)$/i);
     const changed = line.match(/^(\d+)\s*:\s*(.+)$/);
     const fact = (added?.[1] ?? changed?.[2] ?? '').trim().slice(0, 150);
-    if (!fact || /^none\.?$/i.test(fact)) continue;
+    if (!fact || /^none\.?$/i.test(fact) || NOT_A_FACT.test(fact)) continue;
     if (changed) {
       const index = Number(changed[1]) - 1;
       if (index < 0 || index >= notes.length) continue;
@@ -171,27 +264,28 @@ export function changeNotes(notes, answer) {
 export function readDiary(answer, limit) {
   const mood = answer.match(/^\s*mood\s*:\s*\[?([a-z]+)/im)?.[1]?.toLowerCase() ?? 'neutral';
   const entry = plainText(answer.replace(/^\s*mood\s*:[\s\S]*$/im, ''))
+    .replace(/^\s*(thought|diary|entry)\s*:\s*/i, '')
     .trim()
     .slice(0, limit);
   return entry ? { entry, mood } : null;
 }
 
 /** When the chat goes quiet: update the notes about you, then write a diary entry. */
-export async function reflect(character, store, signal) {
-  const transcript = store.history
-    .slice(store.reflected)
-    .filter((message) => !message.hidden)
+export async function reflect(character, chat, signal) {
+  const transcript = chat.history
+    .slice(chat.reflected)
+    .filter((message) => !message.hidden && (message.role === 'user' || (message.role === 'assistant' && message.content)))
     .map((m) => (m.role === 'user' ? `Them: ${m.content}` : `${character.name}: ${plainText(m.content)}`))
     .join('\n');
-  const numbered = store.notes.map((note, i) => `${i + 1}. ${note}`).join('\n') || '(none yet)';
-  const notesAnswer = await ask(
+  const numbered = chat.notes.map((note, i) => `${i + 1}. ${note}`).join('\n') || '(none yet)';
+  const notes = await ask(
     [
       { role: 'system', content: character.memory },
       { role: 'user', content: `Your numbered notes:\n${numbered}\n\nNew messages:\n${transcript}` },
     ],
     { slot: SIDE_SLOT, maxTokens: 200, temperature: 0.2, signal },
   );
-  const diaryAnswer = await ask(
+  const diary = await ask(
     [
       { role: 'system', content: `${character.persona}\n\n${character.diary}` },
       { role: 'user', content: transcript },
@@ -199,7 +293,7 @@ export async function reflect(character, store, signal) {
     { slot: SIDE_SLOT, maxTokens: 140, temperature: 0.7, signal },
   );
   return {
-    notes: changeNotes(store.notes, notesAnswer),
-    entry: readDiary(diaryAnswer, character.body.diary.max_entry_characters),
+    notes: changeNotes(chat.notes, notes.text),
+    entry: readDiary(diary.text, character.body.diary.max_entry_characters),
   };
 }

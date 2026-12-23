@@ -1,8 +1,9 @@
-// What stays on this computer between visits, all inside the browser:
-// the chat, the notes and diary (localStorage) and your 3D model (IndexedDB).
+// What the app remembers between visits: the chosen character, your own characters,
+// and for each one its chat, notes and diary. (Window and PC settings are kept by the
+// desktop part, and your 3D models as files next to them.)
 
-const KEY = 'companion.v1';
-const empty = () => ({ history: [], notes: [], diary: [], reflected: 0, voice: '', muted: false });
+const KEY = 'companion.v2';
+const empty = () => ({ current: 'nova', custom: [], voices: {}, muted: false, handsFree: false, chats: {} });
 
 export function loadStore() {
   try {
@@ -12,23 +13,10 @@ export function loadStore() {
   }
 }
 
+export function chatOf(store, id) {
+  return (store.chats[id] ??= { history: [], notes: [], diary: [], reflected: 0 });
+}
+
 export function saveStore(store) {
   localStorage.setItem(KEY, JSON.stringify(store));
 }
-
-function models(mode, run) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('companion', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('files');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const transaction = open.result.transaction('files', mode);
-      const request = run(transaction.objectStore('files'));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error);
-    };
-  });
-}
-
-export const saveModelFile = (file) => models('readwrite', (files) => files.put(file, 'model'));
-export const readModelFile = () => models('readonly', (files) => files.get('model'));

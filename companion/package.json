@@ -1,0 +1,7 @@
+{
+  "name": "companion",
+  "productName": "Companion",
+  "version": "2.0.0",
+  "private": true,
+  "main": "desktop/main.js"
+}

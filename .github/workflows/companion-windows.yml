@@ -1,4 +1,5 @@
-# Runs the companion on a real Windows machine: start.bat, the real model download, real chats.
+# Sets the companion up on a real Windows machine with start.bat, as on a new PC,
+# then drives it with the real model.
 name: companion on Windows
 on:
   push:
@@ -9,44 +10,62 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       RESULTS: ${{ github.workspace }}\results
+      COMPANION: ${{ github.workspace }}\companion
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/huggingface
-          key: hf-gemma-4-E2B-qat-q4_0
-      - name: Double-click start.bat
+      - name: Unit tests
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          node --test companion/tests/unit.mjs > results\unit.txt 2>&1
+          Get-Content results\unit.txt -Tail 8
+      - name: A recording for the microphone test, spoken by Windows
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(48000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $voice.SetOutputToWaveFile("$PWD\speech.wav", $format)
+          $prompt = New-Object System.Speech.Synthesis.PromptBuilder
+          $prompt.AppendBreak([TimeSpan]::FromSeconds(3))
+          $prompt.AppendText('What is seven plus five?')
+          $prompt.AppendBreak([TimeSpan]::FromSeconds(3))
+          $voice.Speak($prompt)
+          $voice.Dispose()
+      - name: Double-click start.bat on a fresh machine
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force results | Out-Null
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Output "resolution: $_" }
-          curl.exe -sSL --fail -o companion\model.vrm https://raw.githubusercontent.com/pixiv/ChatVRM/main/public/AvatarSample_B.vrm
-          $env:LLAMA_ARG_LOG_FILE = "$env:RESULTS\llama-server.log"
+          # Shorter quiet time, so notes, diary and speaking up can be seen in this run.
+          node -e "const fs=require('fs'),f='companion/behaviour/body.json',b=JSON.parse(fs.readFileSync(f));Object.assign(b.quiet_time,{write_diary_after_minutes:1.5,may_speak_after_minutes:2.5,sleep_after_minutes:60});fs.writeFileSync(f,JSON.stringify(b))"
+          $switches = "--remote-debugging-port=9222 --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=$PWD\speech.wav%noloop"
           $begun = Get-Date
-          $bat = Start-Process cmd.exe -ArgumentList '/c', 'start.bat > ..\results\start.log 2>&1' -WorkingDirectory "$PWD\companion" -PassThru
-          if (-not $bat.WaitForExit(1200000)) {
+          $bat = Start-Process cmd.exe -ArgumentList '/c', "start.bat $switches > ..\results\start.log 2>&1" -WorkingDirectory "$PWD\companion" -PassThru
+          if (-not $bat.WaitForExit(1800000)) {
             companion\tests\screen.ps1 start-stuck
-            throw 'start.bat did not finish in 20 minutes'
+            throw 'start.bat did not finish in 30 minutes'
           }
           "start.bat finished with exit code $($bat.ExitCode) after $([int]((Get-Date) - $begun).TotalSeconds) s" | Tee-Object "$env:RESULTS\summary.txt"
-          "health: $(curl.exe -s http://127.0.0.1:8713/health)" | Tee-Object -Append "$env:RESULTS\summary.txt"
-          Start-Sleep 45
-          companion\tests\screen.ps1 after-start-bat
-          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
-      - name: Chat with the real model in Edge
+      - name: Drive the companion with the real model
         shell: powershell
         run: |
           mkdir harness | Out-Null
           cd harness
           npm init -y | Out-Null
           npm install --no-audit --no-fund puppeteer-core@24 | Out-Null
-          Copy-Item ..\companion\tests\v1-chat.mjs .
-          node v1-chat.mjs
+          Copy-Item ..\companion\tests\windows.mjs .
+          node windows.mjs
+      - name: Collect logs
+        if: always()
+        shell: powershell
+        run: |
+          Copy-Item "$env:APPDATA\Companion\*.log", "$env:APPDATA\Companion\settings.json" results -ErrorAction SilentlyContinue
+          Get-ChildItem companion\runtime -Recurse -Depth 2 | Select-Object FullName, Length | Out-String -Width 200 | Set-Content results\runtime.txt
+          if (-not (Test-Path results\7-end.jpg)) { companion\tests\screen.ps1 last }
       - if: always()
         name: Hand the results back
         shell: powershell

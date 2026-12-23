@@ -10,3 +10,5 @@ animations/mine/
 __pycache__/
 # The model runner that start.bat downloads.
 runtime/
+# Downloaded AI model weights.
+*.gguf

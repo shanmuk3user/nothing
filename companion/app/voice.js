@@ -5,7 +5,8 @@ const synth = window.speechSynthesis;
 const VOWELS = { a: 'aa', e: 'ee', i: 'ih', o: 'oh', u: 'ou', y: 'ih' };
 const CLOSED = /[\s.,;:!?…\-—mbp]/;
 
-export function createVoice({ preferred = [], onStart, onIdle }) {
+export function createVoice({ onStart, onIdle }) {
+  let preferred = []; // parts of voice names this character likes
   const queue = [];
   let current = null; // { text, rate, anchorChar, anchorTime, finish }
   let voiceName = '';
@@ -101,6 +102,9 @@ export function createVoice({ preferred = [], onStart, onIdle }) {
       return vowel ? { [vowel]: 0.75 } : { ih: 0.25 };
     },
     voices,
+    setPreferred(names) {
+      preferred = names;
+    },
     setVoice(name) {
       voiceName = name;
     },

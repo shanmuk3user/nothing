@@ -10,7 +10,8 @@
   "gestures": {
     "yes": "animations/gestures/Yes.vrma",
     "look": "animations/gestures/OpenPalm.vrma",
-    "dance": "animations/dance/Dance.vrma"
+    "dance": "animations/dance/Dance.vrma",
+    "walk": "walk"
   },
   "states": {
     "idle": [
@@ -18,11 +19,18 @@
       "animations/idle/AtEase.vrma",
       "animations/idle/IdleProud.vrma"
     ],
-    "speaking": ["animations/speaking/Conversing.vrma"],
-    "working": ["animations/gestures/Interact.vrma"]
+    "speaking": [
+      "animations/speaking/Conversing.vrma"
+    ],
+    "working": [
+      "animations/gestures/Interact.vrma"
+    ]
   },
   "quiet_time": {
-    "change_idle_every_seconds": [20, 40],
+    "change_idle_every_seconds": [
+      20,
+      40
+    ],
     "write_diary_after_minutes": 3,
     "may_speak_after_minutes": 5,
     "sleep_after_minutes": 15
