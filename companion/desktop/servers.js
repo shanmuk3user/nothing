@@ -53,10 +53,16 @@ function createServer({ command, args, port, logFile, cwd }) {
       return starting;
     },
     stop() {
-      if (!child) return;
-      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {});
-      else child.kill();
+      if (!child) return Promise.resolve();
+      const stopping = child;
       child = null;
+      return new Promise((done) => {
+        if (process.platform === 'win32') execFile('taskkill', ['/pid', String(stopping.pid), '/t', '/f'], { windowsHide: true }, () => done());
+        else {
+          stopping.kill();
+          done();
+        }
+      });
     },
     get tail() {
       return tail.slice();

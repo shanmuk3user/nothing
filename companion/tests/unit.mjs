@@ -71,10 +71,60 @@ test('full freedom only stops at wiping drives or whole folders', () => {
     'Remove-Item C:\\Users\\Asha\\Documents\\*.tmp',
     '[Environment]::GetFolderPath("MyDocuments")',
   ]) assert.equal(isCatastrophic(command), false, command);
-  assert.equal(approvalNeeded('full', 'run_powershell', { command: 'shutdown /s /t 60' }), null);
+  assert.equal(approvalNeeded('full', 'run_powershell', { command: 'shutdown /a' }), null);
   assert.equal(approvalNeeded('full', 'delete_file', { path: 'Desktop\\a.txt' }), null);
   assert.ok(approvalNeeded('full', 'delete_file', { path: 'C:\\Users\\Asha\\Documents' }));
   assert.equal(isBigFolder('C:\\Users\\Asha\\Documents\\taxes.pdf'), false);
+});
+
+test('deleting everything in the current folder asks, also without naming it', () => {
+  // Commands run in the user folder, so these would empty the whole profile.
+  for (const command of [
+    'Remove-Item * -Recurse -Force',
+    'rm -rf .\\*',
+    'del /s /q *.*',
+    'rmdir /s /q .',
+    'cmd /c "rd /s /q ."',
+    'Remove-Item -Path:* -Recurse',
+    'Remove-Item -Recurse -Force ..',
+    'rm -r \\',
+    'Remove-Item (Get-Location) -Recurse',
+    'Remove-Item $pwd\\* -Recurse',
+    'Get-ChildItem | Remove-Item -Recurse -Force',
+    'gci -Recurse | del',
+    'ls . | ForEach-Object { $_.Delete() }',
+    'dir -Force | % { rm $_.FullName -Recurse }',
+    '(Get-ChildItem).Delete()',
+    'Remove-Item $env:SystemDrive\\ -Recurse',
+    'Remove-Item %APPDATA% -Recurse',
+    'Remove-Item HKLM:\\SOFTWARE -Recurse -Force',
+    'reg delete HKLM\\SYSTEM /f',
+    'format /q /fs:ntfs d:',
+  ]) assert.equal(isCatastrophic(command), true, command);
+  for (const command of [
+    'Remove-Item .\\old.txt',
+    'Remove-Item *.tmp',
+    'del report.*',
+    'Get-ChildItem *.log | Remove-Item',
+    'Get-ChildItem -Recurse -Filter *.tmp | Remove-Item',
+    'Get-ChildItem Projects\\build | Remove-Item -Recurse',
+    'Get-ChildItem | Format-Table',
+    'Remove-Item HKCU:\\Software\\SomeApp\\Settings',
+    'echo *',
+    'Get-ChildItem .; Remove-Item C:\\temp\\x.txt',
+  ]) assert.equal(isCatastrophic(command), false, command);
+});
+
+test('turning the PC off or restarting it asks, in every mode', () => {
+  for (const command of ['shutdown /s /t 0', 'shutdown.exe -r', 'Stop-Computer -Force', 'Restart-Computer', 'logoff', 'shutdown /h'])
+    assert.ok(approvalNeeded('full', 'run_powershell', { command }), command);
+  for (const command of ['shutdown /a', 'Get-Process shutdown', 'echo restart']) assert.equal(approvalNeeded('full', 'run_powershell', { command }), null, command);
+});
+
+test('a warning also shows where the ordinary questions are allowed', () => {
+  // "Allow all until I quit" uses the full-freedom rules, so these must not slip through.
+  assert.ok(approvalNeeded('full', 'run_powershell', { command: 'Remove-Item * -Recurse -Force' }));
+  assert.equal(approvalNeeded('ask', 'delete_file', { path: 'C:\\Users\\Asha\\Documents' }), 'This is a whole folder.');
 });
 
 test('the window is built around the feet and stays on screen', () => {
@@ -151,10 +201,19 @@ test('a file named without its folder is found where people keep things', async 
   assert.equal(siteFor('notepad'), null);
 });
 
-test('walking and dancing are recognised', () => {
-  for (const text of ['go for a little walk', 'take a stroll', 'can you walk?']) assert.equal(bodyRequest(text), 'walk', text);
-  for (const text of ['dance for me!', "let's dance", 'Dance.']) assert.equal(bodyRequest(text), 'dance', text);
-  for (const text of ['walk me through it', 'I walked to school', 'the dance class was fun']) assert.equal(bodyRequest(text), null, text);
+test('walking, dancing and waving are recognised, and only when asked of it', () => {
+  for (const text of [
+    'go for a little walk', 'take a stroll', 'can you walk?', 'walk around', 'Nova, go for a walk', 'please walk around the desktop',
+    'could you take a walk for me', "let's go for a walk", 'stretch your legs', 'walk!',
+  ]) assert.equal(bodyRequest(text), 'walk', text);
+  for (const text of ['dance for me!', "let's dance", 'Dance.', 'can you dance?', 'please dance', 'do a little dance', 'show me your dance moves'])
+    assert.equal(bodyRequest(text), 'dance', text);
+  for (const text of ['wave at me', 'can you wave?', 'wave hello', 'give me a wave', 'hey, wave to me']) assert.equal(bodyRequest(text), 'wave', text);
+  for (const text of [
+    'walk me through it', 'can you walk me through installing Python?', 'I walked to school', "I'm going for a walk", "I'll go for a walk now",
+    'should I go for a walk?', 'what do you think of the walk around the lake?', 'the dance class was fun', 'dance music please',
+    'how do I dance salsa?', 'my kids dance for me', 'I love the new wave of films', 'waves are high today', 'wave goodbye to my worries',
+  ]) assert.equal(bodyRequest(text), null, text);
 });
 
 test('files are moved and renamed without overwriting', async () => {
@@ -270,4 +329,18 @@ test('after a "No" it does not get to claim it was done', async () => {
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('typing and clicking ask in ask mode; reading and sound keys do not', () => {
+  assert.equal(approvalNeeded('ask', 'read_screen', {}), null);
+  for (const keys of ['volume_up', 'volume down', 'mute', 'play_pause', 'next track']) assert.equal(approvalNeeded('ask', 'press_keys', { keys }), null, keys);
+  for (const keys of ['ctrl+s', 'alt+f4', 'volume_up, delete', 'enter']) assert.ok(approvalNeeded('ask', 'press_keys', { keys }), keys);
+  assert.ok(approvalNeeded('ask', 'type_text', { text: 'hello' }));
+  assert.ok(approvalNeeded('ask', 'click', { name: 'Save' }));
+  assert.equal(approvalNeeded('full', 'type_text', { text: 'hello' }), null);
+  assert.equal(approvalNeeded('full', 'click', { name: 'Save' }), null);
+  assert.equal(approvalNeeded('full', 'press_keys', { keys: 'alt+f4' }), null);
+  assert.ok(approvalNeeded('full', 'click', { name: 'Shut down' }));
+  assert.ok(approvalNeeded('full', 'click', { name: 'Uninstall' }));
+  assert.ok(approvalNeeded('full', 'type_text', { text: 'Remove-Item -Recurse -Force C:\\\n' }));
 });

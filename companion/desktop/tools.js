@@ -4,6 +4,7 @@ const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWebAddress } = require('./policy.js');
+const { SCRIPTS } = require('./control.js');
 
 const text = (description) => ({ type: 'string', description });
 const tool = (name, description, properties, required) => ({
@@ -38,7 +39,22 @@ const TOOLS = [
     to: text('The new name, or the folder to move it into'),
   }, ['from', 'to']),
   tool('delete_file', 'Delete a file or folder. It goes to the Recycle Bin.', { path: text('What to delete') }, ['path']),
-  tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as changing settings.', {
+  tool('type_text', 'Type text into a program, as if they typed it on the keyboard. To save text in a file, use write_file instead.', {
+    text: text('What to type'),
+    app: text('The program, for example "notepad"; empty for the window they were using'),
+  }, ['text']),
+  tool('press_keys', 'Press a key or shortcut, for example "ctrl+s", "enter", "volume_up", "mute" or "win+d".', {
+    keys: text('The keys'),
+    app: text('The program; empty for the window they were using'),
+  }, ['keys']),
+  tool('click', 'Click a button, link, menu or tab in a program, by the words on it.', {
+    name: text('The words on it, for example "Save"'),
+    app: text('The program; empty for the window they were using'),
+  }, ['name']),
+  tool('read_screen', 'Read what a program window shows right now.', {
+    app: text('The program; empty for the window they were using'),
+  }, []),
+  tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as changing settings or installing programs.', {
     command: text('The PowerShell command'),
   }, ['command']),
 ];
@@ -215,8 +231,16 @@ $start = [WildcardPattern]::Escape($name) + '*'
 $apps = @(Get-StartApps)
 $app = $apps | Where-Object { $_.Name -ieq $name } | Select-Object -First 1
 if (-not $app -and $name.Length -ge 3) { $app = $apps | Where-Object { $_.Name -ilike $start -or $_.Name -ilike "* $start" } | Sort-Object { $_.Name.Length } | Select-Object -First 1 }
-if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID); "Opened $($app.Name)." }
-else { try { Start-Process $name -ErrorAction Stop; "Opened $name." } catch { "Error: no app, file or website called $name was found." } }`;
+# With administrator rights, Explorer starts it, so that it runs with the usual rights.
+function Start-Plain($what) { if ($env:COMPANION_ELEVATED) { Start-Process explorer.exe ('"' + $what + '"') -ErrorAction Stop } else { Start-Process $what -ErrorAction Stop } }
+try {
+  if ($app) { Start-Plain ('shell:AppsFolder\\' + $app.AppID); "Opened $($app.Name)." }
+  else {
+    if ($env:COMPANION_ELEVATED -and $name -notmatch ':') { Start-Plain ((Get-Command $name -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source) }
+    else { Start-Plain $name }
+    "Opened $name."
+  }
+} catch { "Error: no app, file or website called $name was found." }`;
 
 // Sites often asked for by name. Used only when no app or file has the name.
 const SITES = {
@@ -318,16 +342,45 @@ async function open(target, host) {
     const problem = await host.openPath(file);
     return problem ? `Error: ${problem}` : `Opened ${file}.`;
   }
-  const result = await powershell(OPEN_APP, { COMPANION_TARGET: wanted }, { cwd: host.folders.home });
+  const result = await powershell(OPEN_APP, { COMPANION_TARGET: wanted, COMPANION_ELEVATED: host.elevated ? '1' : '' }, { cwd: host.folders.home });
   const site = siteFor(wanted);
   if (!site || !result.startsWith('Error:')) return result;
   await host.openExternal(site);
   return `Opened ${site} in their browser. You cannot see the page.`;
 }
 
+/** Typing, keys, clicking and reading the screen. */
+async function control(name, args, host, { signal }) {
+  const app = String(args.app ?? '').trim().replace(/\.exe$/i, '');
+  const needed = { type_text: 'text', press_keys: 'keys', click: 'name' }[name];
+  if (needed && !String(args[needed] ?? '').trim()) return `Error: ${needed === 'name' ? 'what should be clicked' : `which ${needed}`}?`;
+  const env = {
+    COMPANION_APP: app,
+    COMPANION_TEXT: String(args.text ?? '').slice(0, 5000),
+    COMPANION_KEYS: String(args.keys ?? ''),
+    COMPANION_NAME: String(args.name ?? ''),
+  };
+  const run = () => powershell(SCRIPTS[name], env, { signal, cwd: host.folders.home });
+  let result = await run();
+  if (!result.startsWith('NOT_OPEN')) return result;
+  if (name !== 'type_text') return `Error: ${app} is not open. Open it first.`;
+  // "Type this in Notepad" with no Notepad yet: open it, then type.
+  const opened = await open(app, host);
+  if (opened.startsWith('Error:')) return opened;
+  for (let tries = 0; tries < 8 && result.startsWith('NOT_OPEN') && !signal?.aborted; tries++) {
+    await new Promise((done) => setTimeout(done, 1000));
+    result = await run();
+  }
+  return result.startsWith('NOT_OPEN') ? `Error: ${opened} But its window did not appear, so nothing was typed.` : result;
+}
+
+// What Windows says when something needs administrator rights.
+const NEEDS_ADMIN = /access is denied|requires elevation|requires administrator|run as administrator|elevated (permission|privilege)|unauthorizedaccess|permissiondenied/i;
+const COMMAND_TIMEOUT = 600000; // installing something can take minutes; Ctrl+Alt+X stops it
+
 /**
  * Do one action. `host` supplies the parts that need Electron:
- * { openExternal, openPath, trashItem, folders: { home, desktop, documents, downloads, pictures, music, videos } }
+ * { openExternal, openPath, trashItem, elevated, folders: { home, desktop, documents, downloads, pictures, music, videos } }
  */
 async function runTool(name, args, host, { signal } = {}) {
   const { folders } = host;
@@ -382,8 +435,17 @@ async function runTool(name, args, host, { signal } = {}) {
         await host.trashItem(file);
         return `Moved ${file} to the Recycle Bin.`;
       }
-      case 'run_powershell':
-        return await powershell(WRAPPER, { COMPANION_COMMAND: String(args.command ?? '') }, { signal, cwd: folders.home });
+      case 'type_text':
+      case 'press_keys':
+      case 'click':
+      case 'read_screen':
+        return await control(name, args, host, { signal });
+      case 'run_powershell': {
+        const result = await powershell(WRAPPER, { COMPANION_COMMAND: String(args.command ?? '') }, { signal, cwd: folders.home, timeout: COMMAND_TIMEOUT });
+        return !host.elevated && NEEDS_ADMIN.test(result)
+          ? `${result}\n(This needs administrator rights. They can give them by right-clicking you and ticking "Administrator rights".)`
+          : result;
+      }
       default:
         return `Error: there is no tool called ${name}.`;
     }
@@ -421,6 +483,14 @@ function describe(name, args = {}) {
       return `${args.append ? 'Add to' : 'Write'} ${short(args.path)}: "${short(args.content)}"`;
     case 'delete_file':
       return `Delete ${short(args.path)} (to the Recycle Bin)`;
+    case 'type_text':
+      return `Type "${short(args.text)}"${args.app ? ` in ${short(args.app)}` : ''}`;
+    case 'press_keys':
+      return `Press ${short(args.keys)}${args.app ? ` in ${short(args.app)}` : ''}`;
+    case 'click':
+      return `Click "${short(args.name)}"${args.app ? ` in ${short(args.app)}` : ''}`;
+    case 'read_screen':
+      return `Read what ${short(args.app) || 'the window in front'} shows`;
     case 'run_powershell':
       return `Run: ${short(args.command)}`;
     default:

@@ -1,13 +1,14 @@
 // The desktop part: a see-through window on top of everything, the tray icon and hotkeys,
 // the two local engines, and the PC actions.
 'use strict';
+const { execFile, execFileSync } = require('node:child_process');
 const { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, protocol, screen, session, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const geometry = require('./geometry.js');
 const { approvalNeeded } = require('./policy.js');
-const { TOOLS, runTool, prepare, describe } = require('./tools.js');
+const { TOOLS, runTool, prepare, describe, powershell } = require('./tools.js');
 const { createServer } = require('./servers.js');
 
 const root = path.join(__dirname, '..'); // the companion folder
@@ -26,7 +27,8 @@ if (process.env.COMPANION_NO_GPU) app.disableHardwareAcceleration();
 
 let win = null;
 let tray = null;
-let settings = { freedom: null, walk: true, height: null, anchor: null };
+let settings = { freedom: null, walk: true, height: null, anchor: null, admin: false };
+let notice = ''; // something to tell them once the window is up
 let place; // { anchor, height, open }
 let dragging = null;
 let menuInfo = { characters: [], current: '', muted: false, handsFree: false };
@@ -139,6 +141,16 @@ function setServerState(state, text) {
   tell('server', serverState);
 }
 
+// llama.cpp picks the build made for the processor. Windows 10 cannot run the one for the newest
+// server processors (AMX): it stops at once with "illegal instruction". The next best build works.
+const ILLEGAL_INSTRUCTION = 'exit code 3221225501';
+function setAsideNewestBuild() {
+  const file = path.join(path.dirname(inRuntime('llama-', 'llama-server.exe')), 'ggml-cpu-sapphirerapids.dll');
+  if (!fs.existsSync(file)) return false;
+  fs.renameSync(file, `${file}.unused`);
+  return true;
+}
+
 async function startChat() {
   const model = chatModel();
   const source = model ? ['-m', local(model)] : ['-hf', 'google/gemma-4-E2B-it-qat-q4_0-gguf', '-hff', 'gemma-4-E2B_q4_0-it.gguf'];
@@ -168,6 +180,7 @@ async function startChat() {
     await chatServer.start();
     setServerState('ready', '');
   } catch (error) {
+    if (error.message.includes(ILLEGAL_INSTRUCTION) && setAsideNewestBuild()) return startChat();
     setServerState('error', `The chat model did not start. ${error.message}`);
   }
 }
@@ -191,6 +204,84 @@ async function transcribe(wav) {
   // Whisper writes sounds as [MUSIC] or (laughs); those are not words.
   return text.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim();
 }
+
+// ---------------------------------------------------------------- administrator rights
+
+/** Whether this runs with administrator rights (Windows calls it a high integrity level). */
+function isElevated() {
+  if (process.platform !== 'win32') return false;
+  try {
+    const whoami = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe');
+    return execFileSync(whoami, ['/groups'], { encoding: 'utf8', windowsHide: true }).includes('S-1-16-12288');
+  } catch {
+    return false;
+  }
+}
+const elevated = isElevated();
+
+/** What it takes to start this app again the same way. */
+function startAgain() {
+  const args = process.argv.slice(1).filter((arg) => arg !== '--elevated');
+  return {
+    COMPANION_EXE: process.execPath,
+    COMPANION_ARGS: args.map((arg) => `"${arg.startsWith('-') ? arg : path.resolve(arg)}"`).join(' '),
+    COMPANION_DIR: root,
+    COMPANION_LINK: userFile('restart.lnk'),
+  };
+}
+
+/** Start it again with administrator rights. Windows asks them first; false when they say no. */
+async function startElevated() {
+  const env = startAgain();
+  env.COMPANION_ARGS += ' "--elevated"';
+  app.releaseSingleInstanceLock();
+  const result = await powershell(
+    `try { Start-Process -FilePath $env:COMPANION_EXE -ArgumentList $env:COMPANION_ARGS -WorkingDirectory $env:COMPANION_DIR -Verb RunAs -ErrorAction Stop; 'STARTED' } catch { 'REFUSED' }`,
+    env,
+    { timeout: 300000 },
+  );
+  if (result.startsWith('STARTED')) return true;
+  app.requestSingleInstanceLock();
+  return false;
+}
+
+/** Start it again with the usual rights, from Explorer, through a shortcut that carries the arguments. */
+async function startPlain() {
+  app.releaseSingleInstanceLock();
+  await powershell(
+    `$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:COMPANION_LINK)
+$link.TargetPath = $env:COMPANION_EXE
+$link.Arguments = $env:COMPANION_ARGS
+$link.WorkingDirectory = $env:COMPANION_DIR
+$link.Save()
+Start-Process explorer.exe ('"' + $env:COMPANION_LINK + '"')`,
+    startAgain(),
+  );
+}
+
+/** From the menu or the settings: give or take administrator rights. The app starts again. */
+async function setAdmin(on) {
+  settings.admin = on;
+  saveSettings();
+  if (on === elevated) return tray?.setContextMenu(buildMenu());
+  await Promise.all([chatServer?.stop(), speechServer?.stop()]);
+  if (on) {
+    if (await startElevated()) return app.quit();
+    settings.admin = false;
+    saveSettings();
+    tell('command', 'admin', false);
+    tell('command', 'notice', 'Windows did not give me administrator rights.');
+    tray?.setContextMenu(buildMenu());
+    startChat();
+  } else {
+    await startPlain();
+    app.quit();
+  }
+}
+
+// With administrator rights, Explorer opens things, so that they run with the usual rights.
+const openPlainly = (target) =>
+  new Promise((done) => execFile('explorer.exe', [`"${target}"`], { windowsVerbatimArguments: true }, () => done('')));
 
 // ---------------------------------------------------------------- the window
 
@@ -310,7 +401,13 @@ function buildMenu() {
     { type: 'separator' },
     {
       label: 'Access to my PC',
-      submenu: [freedom('full', 'Full freedom'), freedom('ask', 'Ask me first'), freedom('off', 'Chat only')],
+      submenu: [
+        freedom('full', 'Full freedom'),
+        freedom('ask', 'Ask me first'),
+        freedom('off', 'Chat only'),
+        { type: 'separator' },
+        { label: 'Administrator rights (Windows asks first)', type: 'checkbox', checked: elevated, click: () => setAdmin(!elevated) },
+      ],
     },
     { label: 'Change 3D model…', click: send('model') },
     { label: 'Settings and memory', click: send('settings') },
@@ -342,7 +439,10 @@ function folders() {
 
 const pcFacts = () => {
   const places = folders();
-  return `Their PC runs Windows. The computer is called ${os.hostname()}. Their user name is ${os.userInfo().username}. Home folder: ${places.home}. Desktop: ${places.desktop}. Documents: ${places.documents}. Downloads: ${places.downloads}.`;
+  const rights = elevated
+    ? 'You have administrator rights on it.'
+    : 'You have no administrator rights on it. For something that needs them, say they can right-click you and tick "Administrator rights".';
+  return `Their PC runs Windows. The computer is called ${os.hostname()}. Their user name is ${os.userInfo().username}. Home folder: ${places.home}. Desktop: ${places.desktop}. Documents: ${places.documents}. Downloads: ${places.downloads}. ${rights}`;
 };
 
 function logAction(name, args, result) {
@@ -369,9 +469,11 @@ async function useTool(name, request) {
   const args = prepare(name, request, folders());
   if (settings.freedom !== 'full' && settings.freedom !== 'ask') return 'Not allowed: they have not given you access to the PC.';
   const signal = running.signal;
-  const reason = settings.freedom === 'ask' && allowAll ? null : approvalNeeded(settings.freedom, name, args);
+  // "Allow all until I quit" works like full freedom: what could destroy a lot still asks.
+  const blanket = settings.freedom === 'ask' && allowAll;
+  const reason = approvalNeeded(blanket ? 'full' : settings.freedom, name, args);
   if (reason) {
-    const choice = await askApproval({ title: describe(name, args), reason, canAllowAll: settings.freedom === 'ask' });
+    const choice = await askApproval({ title: describe(name, args), reason, canAllowAll: settings.freedom === 'ask' && !blanket });
     if (choice === 'deny' || signal.aborted) {
       logAction(name, args, 'refused');
       return 'Not done: they did not allow it.'; // brain.js looks for "Not done:"
@@ -380,8 +482,9 @@ async function useTool(name, request) {
   }
   const host = {
     folders: folders(),
-    openExternal: (url) => shell.openExternal(url),
-    openPath: (file) => shell.openPath(file),
+    elevated,
+    openExternal: elevated ? openPlainly : (url) => shell.openExternal(url),
+    openPath: elevated ? openPlainly : (file) => shell.openPath(file),
     trashItem: (file) => shell.trashItem(file),
   };
   const result = await runTool(name, args, host, { signal });
@@ -402,11 +505,17 @@ function stopEverything() {
 
 // ---------------------------------------------------------------- messages from the page
 
+// What the page is told about the settings.
+const shared = () => ({ freedom: settings.freedom, walk: settings.walk, admin: elevated || Boolean(settings.admin) });
+
 function connect() {
   ipcMain.handle('hello', () => {
     const access = settings.freedom === 'full' || settings.freedom === 'ask';
+    const told = notice;
+    notice = '';
     return {
-      settings: { freedom: settings.freedom, walk: settings.walk },
+      settings: shared(),
+      notice: told,
       tools: access ? TOOLS : [],
       pc: access ? pcFacts() : null,
       view: arrange(),
@@ -460,8 +569,9 @@ function connect() {
       stopTools();
     }
     saveSettings();
+    if ('admin' in patch) setAdmin(Boolean(patch.admin));
     const access = settings.freedom === 'full' || settings.freedom === 'ask';
-    return { settings: { freedom: settings.freedom, walk: settings.walk }, tools: access ? TOOLS : [], pc: access ? pcFacts() : null };
+    return { settings: shared(), tools: access ? TOOLS : [], pc: access ? pcFacts() : null };
   });
   ipcMain.on('menu', (_event, info) => {
     menuInfo = info;
@@ -503,8 +613,14 @@ if (!app.requestSingleInstanceLock()) {
     win?.showInactive();
     tell('command', 'chat');
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     loadSettings();
+    if (settings.admin && !elevated && !process.argv.includes('--elevated')) {
+      if (await startElevated()) return app.quit();
+      settings.admin = false;
+      saveSettings();
+      notice = 'Windows did not give me administrator rights, so I am running without them.';
+    }
     protocol.handle('app', serveFile);
     const media = (permission) => permission === 'media';
     session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(media(permission)));

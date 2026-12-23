@@ -32,6 +32,7 @@ const ui = {
   muted: $('muted'),
   walk: $('walk'),
   freedom: $('freedom'),
+  admin: $('admin'),
   notes: $('notes'),
   diary: $('diary'),
 };
@@ -629,6 +630,7 @@ function showView(name) {
     ui.muted.checked = store.muted;
     ui.walk.checked = settings.walk;
     ui.freedom.value = settings.freedom ?? 'off';
+    ui.admin.checked = settings.admin;
     $('edit-character').hidden = !store.custom.some((candidate) => candidate.id === character.id);
   }
   if (name === 'chat') {
@@ -689,6 +691,7 @@ async function change(patch) {
   brain.setPc(next.pc);
   ui.walk.checked = settings.walk;
   ui.freedom.value = settings.freedom ?? 'off';
+  ui.admin.checked = settings.admin;
 }
 
 async function setFreedom(freedom) {
@@ -879,6 +882,7 @@ function connectControls() {
   ui.muted.onchange = () => setMuted(ui.muted.checked);
   ui.walk.onchange = () => change({ walk: ui.walk.checked });
   ui.freedom.onchange = () => setFreedom(ui.freedom.value);
+  ui.admin.onchange = () => change({ admin: ui.admin.checked });
   $('model-all').onclick = () => chooseModel(null);
   $('model-one').onclick = () => chooseModel(character.id);
   $('open-logs').onclick = () => desktop.openLogs();
@@ -940,6 +944,11 @@ const commands = {
   },
   mute: () => setMuted(!store.muted),
   freedom: setFreedom,
+  admin: (on) => (ui.admin.checked = on),
+  notice(text) {
+    addLine('action', text);
+    showBubble(text, 'status', 10000);
+  },
   model: () => chooseModel(null),
   settings: () => openPanel('settings'),
 };
@@ -1021,6 +1030,7 @@ async function start() {
   await stage.loadMotions();
   await useCharacter(first.id);
   serverChanged(early ?? hello.server);
+  if (hello.notice) commands.notice(hello.notice);
   if (settings.freedom === null) askFreedom();
   if (store.handsFree) setHandsFree(true);
   setInterval(tick, 1000);

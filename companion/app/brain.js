@@ -5,7 +5,7 @@ import { plainText } from './reply.js';
 
 const CHAT_SLOT = 0; // the server keeps the conversation read in here, so later replies start sooner
 const SIDE_SLOT = 1; // memory and diary work, so it does not push the conversation out
-const MAX_TOOL_ROUNDS = 6; // in one reply
+const MAX_TOOL_ROUNDS = 10; // in one reply
 
 let server = 'http://127.0.0.1:8713';
 export function setServer(url) {
@@ -177,8 +177,8 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
 
 // Left to choose, a small model often says "Opening it now" and calls nothing. So a short question
 // first sorts the message, and a request for the PC must then be answered with a tool call.
-const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files and run commands.
-Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, memory, settings or system information.
+const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files, run commands, type and click in programs and read the screen.
+Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change, delete, type, press or click something), or to look up something on the PC such as files, downloads, programs, battery, disk space, memory, settings, system information or what is on the screen.
 Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.`;
 
 const question = (last, text) => `The assistant just said: "${last}"\nNew message: "${text}"`;
@@ -197,6 +197,9 @@ const SORTED = [
   ['', 'look up cheap train tickets', 'yes'],
   ['', 'tell me a story', 'no'],
   ['', 'is my internet working?', 'yes'],
+  ['', 'type hello in notepad', 'yes'],
+  ['', "what's on my screen?", 'yes'],
+  ['', 'click the OK button', 'yes'],
   ['Do you want me to delete it?', 'yes do it', 'yes'],
   ['Want to hear a joke?', 'sure', 'no'],
 ].flatMap(([last, text, answer]) => [
@@ -214,11 +217,21 @@ export async function needsPc(last, text, { signal } = {}) {
 }
 
 // Asked of its body, which it moves with tags rather than tools. A small model often forgets the tag.
-const WALK = /\b(go for (a|another) (little |short )?(walk|stroll)|take a (little |short )?(walk|stroll)|walk (around|about)|can you walk|walk for me|stretch your legs)\b/i;
-const DANCE = /\b(dance for me|can you dance|let'?s dance|do a (little )?dance|show me (a|your) dance|dance please|please dance)\b|^\s*dance\W*$/i;
+// Only a request counts: "can you walk me through it" or "I'll go for a walk" are not about its body.
+const ASKED = String.raw`(?:^|[.!?,]\s*)(?:(?:hey|hi|ok|okay|so|now|please|oh|and)[ ,]+)*(?:(?:can|could|will|would) you |do you want to |want to |let'?s )?(?:please )?`;
+const END_OF_ASK = String.raw`(?=\s*(?:$|[.!?,)]|for (?:me|us)\b|with me\b|please\b|now\b|a (?:bit|little)\b|again\b))`;
+const WALK = new RegExp(
+  `${ASKED}(?:go (?:for )?(?:a |another )?(?:little |short )?(?:walk|stroll)\\b|take (?:a |another )(?:little |short )?(?:walk|stroll)\\b|walk (?:around|about)\\b|walk${END_OF_ASK}|stretch your legs\\b)`,
+  'i',
+);
+const DANCE = new RegExp(`${ASKED}(?:dance${END_OF_ASK}|do a (?:little )?dance\\b|show (?:me )?(?:a|your) dance(?: moves?)?${END_OF_ASK})`, 'i');
+const WAVE = new RegExp(`${ASKED}(?:wave${END_OF_ASK}|wave (?:at|to) me\\b|wave hello\\b|say hi with a wave\\b|give me a wave\\b)`, 'i');
 
-/** 'walk', 'dance' or null. */
-export const bodyRequest = (text) => (WALK.test(text) ? 'walk' : DANCE.test(text) ? 'dance' : null);
+/** 'walk', 'dance', 'wave' or null. */
+export function bodyRequest(text) {
+  const plain = String(text).trim().replace(/\s+/g, ' ');
+  return WALK.test(plain) ? 'walk' : DANCE.test(plain) ? 'dance' : WAVE.test(plain) ? 'wave' : null;
+}
 
 const REFUSED = "[neutral] Okay, I'll leave it as it is.";
 
