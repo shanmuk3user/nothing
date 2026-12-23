@@ -1,0 +1,12 @@
+# This repository is public. Keep 3D models, and packages that contain them, out of it.
+*.vrm
+*.glb
+*.gltf
+*.fbx
+*.blend
+*.zip
+# Animation files you may use but not share go here.
+animations/mine/
+__pycache__/
+# The model runner that start.bat downloads.
+runtime/

@@ -1,0 +1,55 @@
+# Runs the companion on a real Windows machine: start.bat, the real model download, real chats.
+name: companion on Windows
+on:
+  push:
+    branches: [arena/858d86f4-nothing]
+    paths: ['.github/workflows/companion-windows.yml', 'companion/tests/run']
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      RESULTS: ${{ github.workspace }}\results
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+          key: hf-gemma-4-E2B-qat-q4_0
+      - name: Double-click start.bat
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force results | Out-Null
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Output "resolution: $_" }
+          curl.exe -sSL --fail -o companion\model.vrm https://raw.githubusercontent.com/pixiv/ChatVRM/main/public/AvatarSample_B.vrm
+          $env:LLAMA_ARG_LOG_FILE = "$env:RESULTS\llama-server.log"
+          $begun = Get-Date
+          $bat = Start-Process cmd.exe -ArgumentList '/c', 'start.bat > ..\results\start.log 2>&1' -WorkingDirectory "$PWD\companion" -PassThru
+          if (-not $bat.WaitForExit(1200000)) {
+            companion\tests\screen.ps1 start-stuck
+            throw 'start.bat did not finish in 20 minutes'
+          }
+          "start.bat finished with exit code $($bat.ExitCode) after $([int]((Get-Date) - $begun).TotalSeconds) s" | Tee-Object "$env:RESULTS\summary.txt"
+          "health: $(curl.exe -s http://127.0.0.1:8713/health)" | Tee-Object -Append "$env:RESULTS\summary.txt"
+          Start-Sleep 45
+          companion\tests\screen.ps1 after-start-bat
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+      - name: Chat with the real model in Edge
+        shell: powershell
+        run: |
+          mkdir harness | Out-Null
+          cd harness
+          npm init -y | Out-Null
+          npm install --no-audit --no-fund puppeteer-core@24 | Out-Null
+          Copy-Item ..\companion\tests\v1-chat.mjs .
+          node v1-chat.mjs
+      - if: always()
+        name: Hand the results back
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: companion\tests\report.ps1
