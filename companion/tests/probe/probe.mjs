@@ -117,10 +117,13 @@ CASES.push(
   ['downloads4', 'did the pdf finish downloading?', any(is('list_folder', /download/i), is('find_files', /pdf/i), ps(/pdf|download/i))],
   ['music2', 'play some lofi music', any(is('open', /spotify|music|youtube|lofi|media|player/i), ps(/spotify|music|youtube|lofi/i))],
   ['music3', 'put on some songs', any(is('open', /spotify|music|youtube|media|player/i), ps(/spotify|music|youtube/i))],
-  ['video', 'play a funny cat video', any(is('open', /youtube|cat|video/i), ps(/youtube|cat/i))],
+  ['video', 'play a funny cat video', any(is('open', /(\/\/|www\.|^\{"target":")youtube|cat/i), ps(/youtube|cat/i))],
   ['today', 'what day is it today?', null],
+  ['where', 'where did I put my resume?', any(is('find_files', /resume|cv/i), ps(/resume/i))],
+  ['budget', 'find the file called budget', any(is('find_files', /budget/i), ps(/budget/i))],
+  ['can-you', 'what kind of things can you help me with?', null],
   ['clock', 'do you know what time it is?', says(/\b\d{1,2}[:.]\d\d\b|\b\d{1,2} ?(a\.?m|p\.?m|o'clock)/i)],
-  ['video2', 'put on a video of a rainy day', any(is('open', /youtube|rain|video/i), ps(/youtube|rain/i))],
+  ['video2', 'put on a video of a rainy day', any(is('open', /(\/\/|www\.|^\{"target":")youtube|rain/i), ps(/youtube|rain/i))],
   // After an earlier report it must look again, not repeat what it saw then.
   ['stale', 'what programs are open right now?', info(/get-process|tasklist/i), [
     { role: 'user', content: `${brain.stamp()} how much battery do I have left?` },
