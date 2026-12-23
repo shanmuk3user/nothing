@@ -16,7 +16,7 @@ const brain = await import('../../app/brain.js');
 const { TOOLS } = createRequire(import.meta.url)('../../desktop/tools.js');
 
 const home = 'C:\\Users\\Sam';
-const pc = `Their PC runs Windows. Their user name is Sam. Home folder: ${home}. Desktop: ${home}\\Desktop. Documents: ${home}\\Documents. Downloads: ${home}\\Downloads.`;
+const pc = `Their PC runs Windows. The computer is called DESKTOP-4F2K9. Their user name is Sam. Home folder: ${home}. Desktop: ${home}\\Desktop. Documents: ${home}\\Documents. Downloads: ${home}\\Downloads.`;
 brain.setPc(pc);
 const nova = await brain.loadCharacter('nova');
 
@@ -113,7 +113,7 @@ const CASES = [
 
 const FAKE = (name, args) => {
   const command = String(args.command ?? '');
-  if (name === 'open') return `Opened ${args.target}.`;
+  if (name === 'open') return `Opened ${args.target}${/^https?:/.test(args.target) ? ' in their browser. You cannot see the page' : ''}.`;
   if (name === 'close_app') return `Closed ${args.name}.`;
   if (name === 'move_file') return `Moved ${args.from} to ${args.to}.`;
   if (name === 'list_folder') return `${home}\\Desktop (3 items)\nProjects\\\nshopping.txt  12 B  2026-12-23\nnotes.txt  1 KB  2026-12-20`;
@@ -187,6 +187,22 @@ for (const test of CASES) {
       row.calls.map((c) => `    call ${c.name} ${JSON.stringify(c.args)}\n`).join('') +
       `    says: ${row.reply.replace(/\s+/g, ' ').slice(0, 300)}`,
   );
+  console.log(lines.at(-1));
+  save();
+}
+
+// Speaking up after a silence: it must talk to them, not answer the instruction.
+const chats = {
+  exam: ['I have a maths exam on friday, I am nervous', '[relaxed] That is understandable. Which topic worries you most?', 'integration, honestly', '[neutral] Start with the standard forms and do a few each day.'],
+  lighthouse: ['tell me a very short story about a lighthouse', '[relaxed] There was a lonely lighthouse on a craggy island that guided ships home every night.'],
+  night: ['ok I am going to bed, good night', '[relaxed] Good night, sleep well.'],
+  sister: ['my sister is visiting on sunday, she loves mangoes', '[happy] Mangoes it is. Are you picking her up?', 'yes at noon', '[neutral] Nice, have fun.'],
+};
+for (const [id, texts] of Object.entries(chats)) {
+  const chat = { history: [...earlier, ...texts.map((content, i) => ({ role: i % 2 ? 'assistant' : 'user', content: i % 2 ? content : `${brain.stamp()} ${content}` }))], notes: [], diary: [] };
+  brain.recall(chat);
+  const said = await brain.speakUp(nova, chat, 6, { tools: TOOLS }).catch((e) => ({ text: `ERROR ${e.message.slice(0, 200)}` }));
+  lines.push(`SPEAK ${id}: ${said ? said.text.replace(/\s+/g, ' ').slice(0, 300) : '(stays silent)'}`);
   console.log(lines.at(-1));
   save();
 }

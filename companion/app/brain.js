@@ -254,13 +254,16 @@ export function tidy(added) {
 /** Have the model read the conversation ahead of time, so the next reply starts sooner. */
 export const warmUp = (messages, options) => ask(messages, { slot: CHAT_SLOT, maxTokens: 1, ...options });
 
+// A small model sometimes answers the instruction instead of following it. Better to stay silent then.
+const NOT_WORTH_SAYING = /^["'*(]*(silent\b|sorry|i'?m sorry|my apologies|okay, i|understood|sure[,.!])|\bSILENT\b|\b(this|a|the) (note|message|instruction)\b|quiet time/i;
+
 /** After a silence: one sentence worth saying, or null. */
 export async function speakUp(character, chat, minutes, { tools, signal } = {}) {
   const note = `${stamp()} ${character.quiet.replace('{minutes}', minutes)}`;
   const messages = [...chatMessages(character, chat), { role: 'user', content: note }];
   const { text } = await ask(messages, { slot: CHAT_SLOT, maxTokens: 80, signal, tools });
   const said = plainText(text).trim();
-  return !said || /^["'*]*silent\b/i.test(said) ? null : { note, text };
+  return !said || NOT_WORTH_SAYING.test(said) ? null : { note, text };
 }
 
 const SECRET = /password|passcode|\botp\b|\bpin\b|api[ _-]?key|secret|\d{8,}/i;

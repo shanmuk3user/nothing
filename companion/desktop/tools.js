@@ -272,7 +272,7 @@ async function open(target, host) {
   if (isWebAddress(wanted)) {
     const url = /^[a-z-]+:/i.test(wanted) ? wanted : `https://${wanted}`;
     await host.openExternal(url);
-    return `Opened ${url}.`;
+    return `Opened ${url} in their browser. You cannot see the page.`;
   }
   const file = resolvePath(wanted, host.folders);
   const found = await fs.stat(file).catch(() => null);
@@ -284,7 +284,7 @@ async function open(target, host) {
   const site = siteFor(wanted);
   if (!site || !result.startsWith('Error:')) return result;
   await host.openExternal(site);
-  return `Opened ${site}.`;
+  return `Opened ${site} in their browser. You cannot see the page.`;
 }
 
 /**

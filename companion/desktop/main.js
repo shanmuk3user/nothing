@@ -342,7 +342,7 @@ function folders() {
 
 const pcFacts = () => {
   const places = folders();
-  return `Their PC runs Windows. Their user name is ${os.userInfo().username}. Home folder: ${places.home}. Desktop: ${places.desktop}. Documents: ${places.documents}. Downloads: ${places.downloads}.`;
+  return `Their PC runs Windows. The computer is called ${os.hostname()}. Their user name is ${os.userInfo().username}. Home folder: ${places.home}. Desktop: ${places.desktop}. Documents: ${places.documents}. Downloads: ${places.downloads}.`;
 };
 
 function logAction(name, args, result) {

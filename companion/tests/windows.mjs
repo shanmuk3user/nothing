@@ -279,14 +279,18 @@ screenshot('4-after-speech');
 
 // ---------------------------------------------------------------- walking
 
+input('move', 60, 60); // it stands still under the mouse, so move the mouse away
 const stood = await windowAt(); // random walking is still off
 await $(() => document.getElementById('open-chat').click());
 await sleep(1000);
 turn = await say('go for a little walk');
 await sleep(2000);
 screenshot('5-walking');
-await sleep(6000);
-const walked = await windowAt();
+let walked = await windowAt();
+for (let i = 0; i < 40 && Math.abs(walked.x - stood.x) <= 80; i++) {
+  await sleep(1000);
+  walked = await windowAt();
+}
 check('walks when asked', Math.abs(walked.x - stood.x) > 80, `x ${stood.x} -> ${walked.x}; reply ${turn.reply}`);
 
 // ---------------------------------------------------------------- stop hotkey
@@ -338,6 +342,7 @@ const spokeUp = await until(
   420000,
 ).catch((error) => error.message);
 log(`speak-up: ${spokeUp}`);
+check('speaks up without answering the instruction', !/quiet time|\bnote about\b|i'?m sorry|didn'?t realize/i.test(spokeUp), spokeUp);
 
 // ---------------------------------------------------------------- what it used
 
