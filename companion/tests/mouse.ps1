@@ -1,6 +1,7 @@
 # Real mouse and keyboard input for the Windows check, in screen pixels.
 #   mouse.ps1 move X Y | click X Y | drag X Y X2 Y2 | hotkey KEYCODE (with Ctrl+Alt) | front
 #             under X Y (which program's window is there) | windows PROGRAM (its windows and styles)
+#             cursor (where the pointer is, and whether it could be moved there)
 param([Parameter(Mandatory)][string]$Action, [string]$First, [int]$Y, [int]$X2, [int]$Y2)
 $Program = $First
 $X = 0
@@ -9,7 +10,8 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class In {
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out Point point);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -59,6 +61,13 @@ switch ($Action) {
     foreach ($key in 0x11, 0x12, $X) { [In]::keybd_event($key, 0, 0, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 80
     foreach ($key in $X, 0x12, 0x11) { [In]::keybd_event($key, 0, 2, [IntPtr]::Zero) }
+  }
+  'cursor' {
+    $point = New-Object In+Point
+    $got = [In]::GetCursorPos([ref]$point)
+    $code = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    $set = [In]::SetCursorPos($point.x, $point.y)
+    "at $($point.x),$($point.y); read $got ($code), can set $set ($([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())); session $((Get-Process -Id $PID).SessionId)"
   }
   'front' {
     $id = 0

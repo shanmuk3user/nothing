@@ -18,6 +18,35 @@ const script = (name, ...args) =>
     env: { ...process.env, RESULTS: results },
   }).trim();
 const input = (...args) => script('mouse.ps1', ...args);
+const session = () =>
+  execFileSync('powershell', ['-NoProfile', '-Command', "(Get-Process electron,explorer,node -ErrorAction SilentlyContinue | ForEach-Object { '{0}:{1}' -f $_.ProcessName, $_.SessionId } | Sort-Object -Unique) -join ' '; query session"], { encoding: 'utf8' }).trim();
+
+// The desktop part, through Node's inspector (electron was started with --inspect=9229).
+let inspector = null;
+async function main(expression) {
+  try {
+    if (!inspector) {
+      const [target] = await (await fetch('http://127.0.0.1:9229/json/list')).json();
+      const socket = new WebSocket(target.webSocketDebuggerUrl);
+      await new Promise((done, failed) => ((socket.onopen = done), (socket.onerror = failed)));
+      const waiting = new Map();
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        waiting.get(message.id)?.(message);
+      };
+      let id = 0;
+      inspector = (method, params) =>
+        new Promise((done) => {
+          waiting.set(++id, done);
+          socket.send(JSON.stringify({ id, method, params }));
+        });
+    }
+    const answer = await inspector('Runtime.evaluate', { expression: expression.replace('require(', 'process.mainModule.require('), returnByValue: true });
+    return answer.result?.result?.value ?? JSON.stringify(answer.result?.exceptionDetails?.exception?.description ?? answer);
+  } catch (error) {
+    return `no inspector: ${error.message}`;
+  }
+}
 
 const browser = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9222', defaultViewport: null });
 let page;
@@ -82,6 +111,8 @@ const state = async (label, screenPoint) => {
   }));
   log(`${label}: cursor messages ${info.messages}, last ${info.last}; dock ${info.dock}; panel ${info.panel}; window at ${info.origin}; under: ${input('under', ...screenPoint)}`);
   log(`  window style: ${input('windows', 'electron')}`);
+  log(`  pointer: ${input('cursor')}; electron sees: ${await main('JSON.stringify(require("electron").screen.getCursorScreenPoint())')}`);
+  log(`  sessions: ${session()}`);
 };
 
 const where = await page.evaluate(() => {
