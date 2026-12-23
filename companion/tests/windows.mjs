@@ -144,6 +144,7 @@ await sleep(1000);
 /** Type a message and wait for the whole turn; returns what happened. */
 async function say(text, { allow } = {}) {
   const began = Date.now();
+  const earlier = await $(() => document.querySelectorAll('#log li.assistant').length);
   await page.type('#input', text);
   await page.keyboard.press('Enter');
   let first = null;
@@ -153,9 +154,9 @@ async function say(text, { allow } = {}) {
     const state = await $(() => ({
       busy: document.querySelector('#form [type=submit]').textContent === 'Stop',
       card: document.getElementById('card').hidden ? null : `${document.getElementById('card-detail').textContent} [${document.getElementById('card-note').textContent}]`,
-      last: document.querySelector('#log li:last-child.assistant')?.textContent ?? '',
+      replies: [...document.querySelectorAll('#log li.assistant')].filter((li) => li.textContent).length,
     }));
-    if (!first && state.last) first = (Date.now() - began) / 1000;
+    if (!first && state.replies > earlier) first = (Date.now() - began) / 1000;
     if (state.card && !asked) {
       asked = state.card;
       screenshot('3-approval');
