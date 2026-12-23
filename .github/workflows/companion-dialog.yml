@@ -1,0 +1,36 @@
+# Temporary check of the 3D model dialog. Removed again afterwards.
+name: companion dialog
+on:
+  push:
+    branches: [arena/858d86f4-nothing]
+    paths: ['.github/workflows/companion-dialog.yml', 'companion/tests/probe/**']
+permissions:
+  contents: write
+jobs:
+  dialog:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RESULTS: ${{ github.workspace }}\results
+      COMPANION: ${{ github.workspace }}\companion
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the companion and use the dialog
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Output "resolution: $_" }
+          $bat = Start-Process cmd.exe -ArgumentList '/c', "start.bat --remote-debugging-port=9222 > ..\results\start.log 2>&1" -WorkingDirectory "$PWD\companion" -PassThru
+          if (-not $bat.WaitForExit(1200000)) { throw 'start.bat did not finish' }
+          mkdir harness | Out-Null
+          cd harness
+          npm init -y | Out-Null
+          npm install --no-audit --no-fund puppeteer-core@24 | Out-Null
+          Copy-Item ..\companion\tests\probe\dialog-check.mjs .
+          node dialog-check.mjs
+      - if: always()
+        name: Hand the results back
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: companion\tests\report.ps1

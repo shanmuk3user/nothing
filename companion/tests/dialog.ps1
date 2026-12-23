@@ -12,20 +12,22 @@ foreach ($try in 1..20) {
 }
 if ($handle -eq [IntPtr]::Zero) { throw "no dialog called $Title" }
 $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-function Find($scope, $id, $kind) {
-  $found = $dialog.FindFirst($scope, [System.Windows.Automation.AndCondition]::new(
-      [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id),
-      [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)))
-  if (-not $found) { throw "no control $id in the dialog" }
-  $found
+$controls = @($dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition))
+# Found by the labels a person sees: the ids differ between Windows versions.
+function Named($label, $pattern) {
+  foreach ($control in $controls) {
+    $ability = $null
+    if ($control.Current.Name -eq $label -and $control.TryGetCurrentPattern($pattern, [ref]$ability)) { return @{ control = $control; ability = $ability } }
+  }
+  $seen = $controls | Select-Object -First 80 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.') '$($_.Current.Name)' $($_.Current.AutomationId)" }
+  throw "no '$label' in the dialog. It has: $($seen -join '; ')"
 }
-# The file name box and the Open button, by the ids Windows gives them.
-$name = Find ([System.Windows.Automation.TreeScope]::Descendants) '1148' ([System.Windows.Automation.ControlType]::Edit)
-$open = Find ([System.Windows.Automation.TreeScope]::Children) '1' ([System.Windows.Automation.ControlType]::Button)
+$name = Named 'File name:' ([System.Windows.Automation.ValuePattern]::Pattern)
+$open = Named 'Open' ([System.Windows.Automation.InvokePattern]::Pattern)
 if (-not $File) {
-  $box = $open.Current.BoundingRectangle
-  "$([int]($box.X + $box.Width / 2)) $([int]($box.Y + $box.Height / 2)) focus=$($name.Current.HasKeyboardFocus)"
+  $box = $open.control.Current.BoundingRectangle
+  "$([int]($box.X + $box.Width / 2)) $([int]($box.Y + $box.Height / 2)) focus=$($name.control.Current.HasKeyboardFocus)"
   return
 }
-$name.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($File)
-$open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+$name.ability.SetValue($File)
+$open.ability.Invoke()
