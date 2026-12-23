@@ -3,6 +3,7 @@
 #             under X Y (which program's window is there) | windows PROGRAM (its windows and styles)
 #             cursor (where the pointer is, and whether it could be moved there)
 param([Parameter(Mandatory)][string]$Action, [string]$First, [int]$Y, [int]$X2, [int]$Y2)
+$ErrorActionPreference = 'Stop'   # a step that silently does nothing would make the checks meaningless
 $Program = $First
 $X = 0
 [int]::TryParse($First, [ref]$X) | Out-Null
@@ -33,9 +34,16 @@ public static class In {
   }
 }
 '@
-function Move($px, $py) { [In]::SetCursorPos($px, $py) | Out-Null; [In]::mouse_event(1, 0, 0, 0, [IntPtr]::Zero) }
-function Down { [In]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero) }
-function Up { [In]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+# Not named "Move": that is PowerShell's own alias for Move-Item, which wins over a function.
+function Set-Pointer($px, $py) {
+  [In]::SetCursorPos($px, $py) | Out-Null
+  [In]::mouse_event(1, 0, 0, 0, [IntPtr]::Zero)
+  $now = New-Object In+Point
+  [In]::GetCursorPos([ref]$now) | Out-Null
+  if ($now.x -ne $px -or $now.y -ne $py) { throw "the pointer is at $($now.x),$($now.y), not $px,$py" }
+}
+function Press-Button { [In]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero) }
+function Release-Button { [In]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
 function Owner($window) {
   $id = 0
   [In]::GetWindowThreadProcessId($window, [ref]$id) | Out-Null
@@ -49,12 +57,12 @@ function Describe($window) {
   '{0} {1} at {2},{3} {4}x{5} style {6:X8}' -f (Owner $window), $class, $rect.left, $rect.top, ($rect.right - $rect.left), ($rect.bottom - $rect.top), [In]::GetWindowLong($window, -20)
 }
 switch ($Action) {
-  'move' { Move $X $Y }
-  'click' { Move $X $Y; Start-Sleep -Milliseconds 900; Down; Start-Sleep -Milliseconds 80; Up }
+  'move' { Set-Pointer $X $Y }
+  'click' { Set-Pointer $X $Y; Start-Sleep -Milliseconds 900; Press-Button; Start-Sleep -Milliseconds 80; Release-Button }
   'drag' {
-    Move $X $Y; Start-Sleep -Milliseconds 900; Down; Start-Sleep -Milliseconds 200
-    foreach ($i in 1..10) { Move ([int]($X + ($X2 - $X) * $i / 10)) ([int]($Y + ($Y2 - $Y) * $i / 10)); Start-Sleep -Milliseconds 80 }
-    Up
+    Set-Pointer $X $Y; Start-Sleep -Milliseconds 900; Press-Button; Start-Sleep -Milliseconds 200
+    foreach ($i in 1..10) { Set-Pointer ([int]($X + ($X2 - $X) * $i / 10)) ([int]($Y + ($Y2 - $Y) * $i / 10)); Start-Sleep -Milliseconds 80 }
+    Release-Button
   }
   'hotkey' {
     # X is the key code; Ctrl = 0x11, Alt = 0x12

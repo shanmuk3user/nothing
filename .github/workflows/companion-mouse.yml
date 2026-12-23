@@ -20,7 +20,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force results | Out-Null
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Output "resolution: $_" }
-          $bat = Start-Process cmd.exe -ArgumentList '/c', 'start.bat --remote-debugging-port=9222 --inspect=9229 > ..\results\start.log 2>&1' -WorkingDirectory "$PWD\companion" -PassThru
+          $bat = Start-Process cmd.exe -ArgumentList '/c', 'start.bat --remote-debugging-port=9222 > ..\results\start.log 2>&1' -WorkingDirectory "$PWD\companion" -PassThru
           if (-not $bat.WaitForExit(900000)) { throw 'start.bat did not finish' }
           "start.bat exit $($bat.ExitCode)"
       - name: Look at the mouse

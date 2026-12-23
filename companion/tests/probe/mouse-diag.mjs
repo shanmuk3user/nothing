@@ -18,36 +18,6 @@ const script = (name, ...args) =>
     env: { ...process.env, RESULTS: results },
   }).trim();
 const input = (...args) => script('mouse.ps1', ...args);
-const session = () =>
-  execFileSync('powershell', ['-NoProfile', '-Command', "(Get-Process electron,explorer,node -ErrorAction SilentlyContinue | ForEach-Object { '{0}:{1}' -f $_.ProcessName, $_.SessionId } | Sort-Object -Unique) -join ' '"], { encoding: 'utf8' }).trim();
-
-// The desktop part, through Node's inspector (electron was started with --inspect=9229).
-let inspector = null;
-async function main(expression) {
-  try {
-    if (!inspector) {
-      const [target] = await (await fetch('http://127.0.0.1:9229/json/list')).json();
-      const socket = new WebSocket(target.webSocketDebuggerUrl);
-      await new Promise((done, failed) => ((socket.onopen = done), (socket.onerror = failed)));
-      const waiting = new Map();
-      socket.onmessage = (event) => {
-        const message = JSON.parse(event.data);
-        waiting.get(message.id)?.(message);
-      };
-      let id = 0;
-      inspector = (method, params) =>
-        new Promise((done) => {
-          waiting.set(++id, done);
-          socket.send(JSON.stringify({ id, method, params }));
-        });
-    }
-    const answer = await inspector('Runtime.evaluate', { expression: expression.replace('require(', 'process.mainModule.require('), returnByValue: true });
-    return answer.result?.result?.value ?? JSON.stringify(answer.result?.exceptionDetails?.exception?.description ?? answer);
-  } catch (error) {
-    return `no inspector: ${error.message}`;
-  }
-}
-
 const browser = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9222', defaultViewport: null });
 let page;
 for (let i = 0; i < 120 && !page; i++) {
@@ -111,8 +81,7 @@ const state = async (label, screenPoint) => {
   }));
   log(`${label}: cursor messages ${info.messages}, last ${info.last}; dock ${info.dock}; panel ${info.panel}; window at ${info.origin}; under: ${input('under', ...screenPoint)}`);
   log(`  window style: ${input('windows', 'electron')}`);
-  log(`  pointer: ${input('cursor')}; electron sees: ${await main('JSON.stringify(require("electron").screen.getCursorScreenPoint())')}`);
-  log(`  sessions: ${session()}`);
+  log(`  pointer: ${input('cursor')}`);
 };
 
 const where = await page.evaluate(() => {
@@ -135,11 +104,23 @@ input('move', ...centre);
 await sleep(1500);
 await state('after moving a little', centre);
 
-await page.evaluate(() => window.desktop.ignoreMouse(false));
-await sleep(800);
-await state('told not to ignore the mouse', centre);
 input('click', ...centre);
-await sleep(2000);
+await sleep(2500);
 await state('after a click', centre);
 script('screen.ps1', 'mouse-diag');
+await page.evaluate(() => document.getElementById('close-panel').click());
+await sleep(2000);
+const before = await page.evaluate(() => [window.screenX, window.screenY]);
+const grab = await page.evaluate(() => {
+  const box = document.getElementById('view').getBoundingClientRect();
+  return [Math.round(window.screenX + box.left + box.width * 0.5), Math.round(window.screenY + box.top + box.height * 0.45)];
+});
+input('drag', ...grab, grab[0] - 250, grab[1] - 80);
+await sleep(2000);
+const after = await page.evaluate(() => [window.screenX, window.screenY]);
+log(`drag from ${grab}: window ${before} -> ${after}`);
+const empty = [after[0] + 20, after[1] + 200];
+input('move', ...empty);
+await sleep(1500);
+await state('over an empty part of the window', empty);
 await browser.disconnect();
