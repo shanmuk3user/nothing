@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createSpeechDetector, wav } from '../app/listen.js';
 import path from 'node:path';
-import { bodyRequest, changeNotes, converse, tidy } from '../app/brain.js';
+import { bodyRequest, changeNotes, converse, reflect, tidy } from '../app/brain.js';
 
 const require = createRequire(import.meta.url);
 const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
@@ -179,6 +179,35 @@ test('folders are folders, and a missing file is pointed to', async () => {
   assert.match(await run('list_folder', { path: 'Desktop' }), /Projects\\ {2}\(folder\)\nnotes\.txt {2}3 B/);
   assert.match(await run('delete_file', { path: 'Documents/notes.txt' }), /not found: .*There is one at .*Desktop.notes\.txt\./);
   await fs.rm(home, { recursive: true, force: true });
+});
+
+test('requests that used the PC are not turned into notes about them', async () => {
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, options) => {
+    asked.push(JSON.parse(options.body).messages.at(-1).content);
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'NONE' } }] })}\n\ndata: [DONE]\n\n`);
+  };
+  const history = [
+    { role: 'user', content: 'my exam is on friday' },
+    { role: 'assistant', content: 'Good luck.' },
+    { role: 'user', content: 'delete the Projects folder' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'a' }] },
+    { role: 'tool', tool_call_id: 'a', content: 'Not done: they did not allow it.' },
+    { role: 'assistant', content: "Okay, I'll leave it." },
+    { role: 'user', content: 'my sister likes mangoes' },
+  ];
+  const character = { name: 'Nova', memory: '', persona: '', diary: '', body: { diary: { max_entry_characters: 240 } } };
+  try {
+    await reflect(character, { history, reflected: 0, notes: [] });
+    const [notes, diary] = asked;
+    assert.match(notes, /exam/);
+    assert.match(notes, /mangoes/);
+    assert.doesNotMatch(notes, /Projects|leave it/);
+    assert.match(diary, /Projects/); // the diary is about what happened, so it keeps everything
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('after a "No" it does not get to claim it was done', async () => {

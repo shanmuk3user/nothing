@@ -119,6 +119,15 @@ CASES.push(
   ['music3', 'put on some songs', any(is('open', /spotify|music|youtube|media|player/i), ps(/spotify|music|youtube/i))],
   ['video', 'play a funny cat video', any(is('open', /youtube|cat|video/i), ps(/youtube|cat/i))],
   ['today', 'what day is it today?', null],
+  ['clock', 'do you know what time it is?', says(/\b\d{1,2}[:.]\d\d\b|\b\d{1,2} ?(a\.?m|p\.?m|o'clock)/i)],
+  ['video2', 'put on a video of a rainy day', any(is('open', /youtube|rain|video/i), ps(/youtube|rain/i))],
+  // After an earlier report it must look again, not repeat what it saw then.
+  ['stale', 'what programs are open right now?', info(/get-process|tasklist/i), [
+    { role: 'user', content: `${brain.stamp()} how much battery do I have left?` },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'b1', type: 'function', function: { name: 'system_info', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'b1', content: 'Computer name: DESKTOP-4F2K9\nBattery: this PC has no battery\nOpen programs: Notepad, Windows Terminal Host' },
+    { role: 'assistant', content: '[neutral] Your computer has no battery.' },
+  ]],
 );
 // The same folder request again and again, to see how often it picks the right tool.
 for (let i = 2; i <= 6; i++) CASES.push([`folder#${i}`, 'create a folder called Projects on my desktop', folder(/projects/i)]);
@@ -210,6 +219,30 @@ for (const test of CASES) {
       row.calls.map((c) => `    call ${c.name} ${JSON.stringify(c.args)}\n`).join('') +
       `    says: ${row.reply.replace(/\s+/g, ' ').slice(0, 300)}`,
   );
+  console.log(lines.at(-1));
+  save();
+}
+
+// Notes must hold what they said about themselves, not what they asked the PC to do.
+{
+  const call = (id, name) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: '{}' } }] });
+  const history = [
+    ...earlier,
+    { role: 'user', content: `${brain.stamp()} I'm Sam and I have a maths exam on friday` },
+    { role: 'assistant', content: '[neutral] Good luck with it.' },
+    { role: 'user', content: `${brain.stamp()} delete the Projects folder on my desktop` },
+    call('p1', 'delete_file'),
+    { role: 'tool', tool_call_id: 'p1', content: 'Not done: they did not allow it.' },
+    { role: 'assistant', content: "[neutral] Okay, I'll leave it as it is." },
+    { role: 'user', content: `${brain.stamp()} open youtube` },
+    call('p2', 'open'),
+    { role: 'tool', tool_call_id: 'p2', content: 'Opened https://www.youtube.com.' },
+    { role: 'assistant', content: '[relaxed] YouTube is open.' },
+    { role: 'user', content: `${brain.stamp()} my sister Maya is visiting on sunday, she loves mangoes` },
+    { role: 'assistant', content: '[happy] That sounds lovely.' },
+  ];
+  const result = await brain.reflect(nova, { history, reflected: 0, notes: [] });
+  lines.push(`NOTES: ${JSON.stringify(result.notes)}\nDIARY: ${result.entry?.mood} ${result.entry?.entry}`);
   console.log(lines.at(-1));
   save();
 }

@@ -180,7 +180,7 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
 const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files and run commands.
 Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, memory, settings or system information.
 Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.
-Examples: "open spotify" yes. "play some music" yes. "search for cheap flights" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
+Examples: "open spotify" yes. "play some music" yes. "put on a funny video" yes. "what programs are open?" yes. "search for cheap flights" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
 
 /** Whether a message asks for something to be done or looked up on the PC. `last` is what was said before it. */
 export async function needsPc(last, text, { signal } = {}) {
@@ -319,21 +319,37 @@ export function readDiary(answer, limit) {
   return entry ? { entry, mood } : null;
 }
 
+// A small model notes a request as something that happened ("They deleted the folder"), even when it
+// was refused. So requests that used the PC are left out of what it takes notes from.
+function withoutPcTurns(history) {
+  const turns = [[]];
+  for (const message of history) {
+    if (message.role === 'user') turns.push([]);
+    turns.at(-1).push(message);
+  }
+  return turns.filter((turn) => !turn.some((message) => message.tool_calls)).flat();
+}
+
 /** When the chat goes quiet: update the notes about you, then write a diary entry. */
 export async function reflect(character, chat, signal) {
-  const transcript = chat.history
-    .slice(chat.reflected)
-    .filter((message) => !message.hidden && (message.role === 'user' || (message.role === 'assistant' && message.content)))
-    .map((m) => (m.role === 'user' ? `Them: ${m.content}` : `${character.name}: ${plainText(m.content)}`))
-    .join('\n');
+  const unread = chat.history.slice(chat.reflected);
+  const script = (messages) =>
+    messages
+      .filter((message) => !message.hidden && (message.role === 'user' || (message.role === 'assistant' && message.content)))
+      .map((m) => (m.role === 'user' ? `Them: ${m.content}` : `${character.name}: ${plainText(m.content)}`))
+      .join('\n');
+  const transcript = script(unread);
+  const talk = script(withoutPcTurns(unread));
   const numbered = chat.notes.map((note, i) => `${i + 1}. ${note}`).join('\n') || '(none yet)';
-  const notes = await ask(
-    [
-      { role: 'system', content: character.memory },
-      { role: 'user', content: `Your numbered notes:\n${numbered}\n\nNew messages:\n${transcript}` },
-    ],
-    { slot: SIDE_SLOT, maxTokens: 200, temperature: 0.2, signal },
-  );
+  const notes = talk.includes('Them: ')
+    ? await ask(
+        [
+          { role: 'system', content: character.memory },
+          { role: 'user', content: `Your numbered notes:\n${numbered}\n\nNew messages:\n${talk}` },
+        ],
+        { slot: SIDE_SLOT, maxTokens: 200, temperature: 0.2, signal },
+      )
+    : { text: 'NONE' };
   const diary = await ask(
     [
       { role: 'system', content: `${character.persona}\n\n${character.diary}` },
