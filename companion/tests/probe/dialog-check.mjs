@@ -57,4 +57,5 @@ try {
   log(`FAIL  ${error.message}`);
 }
 run('screen.ps1', '2-chosen');
+log(`dialog open afterwards: ${run('mouse.ps1', 'windows', 'electron').includes('#32770')}`);
 await browser.disconnect();
