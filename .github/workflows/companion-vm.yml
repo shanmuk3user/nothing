@@ -1,0 +1,37 @@
+# Temporary: a Windows 10 virtual machine to try the companion on. Removed after testing.
+name: companion on a Windows 10 machine
+on:
+  push:
+    branches: [arena/858d86f4-nothing]
+    paths: ['.github/workflows/companion-vm.yml']
+permissions:
+  contents: write
+jobs:
+  win10:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      VM: win10
+      COMMANDS_RELEASE: '494590970'
+      RESULTS_RELEASE: '494591333'
+      ISO_URL: https://software-static.download.prss.microsoft.com/dbazure/988969d5-f34g-4e03-ac9d-1f9786c66750/19045.2006.220908-0225.22h2_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso
+      ISO_SHA256: ef7312733a9f5d7d51cfa04ac497671995674ca5e1058d5164d6028f0938d668
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Get the runner ready (hardware virtualisation, QEMU, sound)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-system-gui qemu-utils genisoimage pulseaudio pulseaudio-utils ffmpeg acpica-tools
+          python3 -m pip install -q --break-system-packages faster-whisper
+          df -h / /mnt
+          sudo mkdir -p /mnt/vm && sudo chown "$USER" /mnt/vm
+          ls -l /dev/kvm; nproc; free -g
+      - name: Run Windows and carry out the test steps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u companion/tests/vm/host.py
