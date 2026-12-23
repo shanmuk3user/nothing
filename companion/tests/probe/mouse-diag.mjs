@@ -19,7 +19,7 @@ const script = (name, ...args) =>
   }).trim();
 const input = (...args) => script('mouse.ps1', ...args);
 const session = () =>
-  execFileSync('powershell', ['-NoProfile', '-Command', "(Get-Process electron,explorer,node -ErrorAction SilentlyContinue | ForEach-Object { '{0}:{1}' -f $_.ProcessName, $_.SessionId } | Sort-Object -Unique) -join ' '; query session"], { encoding: 'utf8' }).trim();
+  execFileSync('powershell', ['-NoProfile', '-Command', "(Get-Process electron,explorer,node -ErrorAction SilentlyContinue | ForEach-Object { '{0}:{1}' -f $_.ProcessName, $_.SessionId } | Sort-Object -Unique) -join ' '"], { encoding: 'utf8' }).trim();
 
 // The desktop part, through Node's inspector (electron was started with --inspect=9229).
 let inspector = null;
