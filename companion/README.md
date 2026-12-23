@@ -2,7 +2,8 @@
 
 A 3D character that lives on your Windows desktop. It stands on top of your other windows,
 walks around, chats by text or voice, remembers you, and can use your PC when you let it.
-The AI and the speech recognition run on your own computer; nothing you say is sent anywhere.
+The AI and the speech recognition run on your own computer. What you say stays there, unless you ask
+it for something online, such as a web search.
 
 It is an AI program. It is not a person and it is not conscious.
 
@@ -15,7 +16,8 @@ space, and internet for the first start.
 2. Double-click `start.bat`. If Windows warns about a downloaded file, choose **Run**
    (or **More info**, then **Run anyway**).
 3. The first time it downloads about 3.7 GB and checks each file. If it stops, run
-   `start.bat` again; it carries on where it left off.
+   `start.bat` again; it carries on where it left off. If your PC lacks the Microsoft Visual C++
+   runtime, it installs that too, and Windows asks you to allow it.
 4. The character appears at the bottom right and asks what it may do on your PC.
 
 From then on, `start.bat` opens it in a few seconds. The model needs a little longer to wake
@@ -31,7 +33,7 @@ Your file is copied to `%APPDATA%\Companion\models`.
 
 | To | Do this |
 |---|---|
-| Move it | Drag it with the mouse |
+| Move it | Drag it with the mouse; it stands still while the mouse is over it |
 | Resize it | Scroll over it, or drag the arrow button above it |
 | Chat | Click it, or press **Ctrl+Alt+C** |
 | Talk | Press **Ctrl+Alt+Space** (or the microphone button), speak, and stop |
@@ -58,12 +60,12 @@ You choose, and can change it any time under **Access to my PC**:
 
 | Level | What happens |
 |---|---|
-| **Full freedom** | It opens apps, files and websites, reads, writes and deletes files, and runs PowerShell commands without asking |
-| **Ask me first** | It looks and opens by itself, and asks before changing anything |
+| **Full freedom** | It opens and closes apps, opens files and websites, reads, writes, moves and deletes files, and runs PowerShell commands without asking |
+| **Ask me first** | It looks and opens by itself, and asks before changing or closing anything |
 | **Chat only** | No access at all |
 
-Ask in plain words: "open Spotify", "what's in my Downloads folder?", "make a shopping list
-on my desktop", "how much free space do I have?", "close Notepad".
+Ask in plain words: "open Spotify", "search for cheap flights to Tokyo", "what's in my Downloads
+folder?", "make a shopping list on my desktop", "how much free space do I have?", "close Notepad".
 
 Even with full freedom it asks before wiping a drive or a whole folder such as Documents.
 

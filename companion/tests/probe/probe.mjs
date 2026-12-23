@@ -191,7 +191,7 @@ for (const test of CASES) {
   save();
 }
 
-// Speaking up after a silence: it must talk to them, not answer the instruction.
+// Speaking up after a silence: it must talk to them, not answer the instruction. Nothing after "good night".
 const chats = {
   exam: ['I have a maths exam on friday, I am nervous', '[relaxed] That is understandable. Which topic worries you most?', 'integration, honestly', '[neutral] Start with the standard forms and do a few each day.'],
   lighthouse: ['tell me a very short story about a lighthouse', '[relaxed] There was a lonely lighthouse on a craggy island that guided ships home every night.'],

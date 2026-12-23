@@ -257,8 +257,11 @@ export const warmUp = (messages, options) => ask(messages, { slot: CHAT_SLOT, ma
 // A small model sometimes answers the instruction instead of following it. Better to stay silent then.
 const NOT_WORTH_SAYING = /^["'*(]*(silent\b|sorry|i'?m sorry|my apologies|okay, i|understood|sure[,.!])|\bSILENT\b|\b(this|a|the) (note|message|instruction)\b|quiet time/i;
 
-/** After a silence: one sentence worth saying, or null. */
+const GOODBYE = /\b(good ?night|bye|goodbye|see (you|ya)|talk (to you )?later|going to (bed|sleep)|gotta go|brb)\b/i;
+
+/** After a silence: one sentence worth saying, or null. Never after a goodbye. */
 export async function speakUp(character, chat, minutes, { tools, signal } = {}) {
+  if (GOODBYE.test(chat.history.findLast((message) => message.role === 'user' && !message.hidden)?.content ?? '')) return null;
   const note = `${stamp()} ${character.quiet.replace('{minutes}', minutes)}`;
   const messages = [...chatMessages(character, chat), { role: 'user', content: note }];
   const { text } = await ask(messages, { slot: CHAT_SLOT, maxTokens: 80, signal, tools });

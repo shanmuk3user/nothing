@@ -238,7 +238,7 @@ writeFileSync(path.join(desktop, 'notes.txt'), 'call the bank');
 turn = await say('move notes.txt into the Projects folder on my desktop');
 check('moves a file', existsSync(path.join(desktop, 'Projects', 'notes.txt')), turn.calls.join(' '));
 
-turn = await say('search google for cheap flights to goa');
+turn = await say('search google for cheap flights to tokyo');
 check('searches the web', /opened .*google\.com\/search/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));
 
 turn = await say('open youtube');
