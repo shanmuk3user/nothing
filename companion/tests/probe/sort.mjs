@@ -27,12 +27,19 @@ const ask = (last, text) => `The assistant just said: "${last.slice(-300)}"\nNew
 
 const short = `You sort messages sent to an assistant on the person's Windows PC. Answer "yes" if the new message wants something done or checked on the PC: opening or closing apps and websites, searching the web, playing music or video, files and folders, settings, or the PC's battery, disk, memory or programs. Answer "no" if words alone can answer it: chat, feelings, stories, facts, the time, questions about the assistant or about what was already done, and walking or dancing.`;
 
+const header = now.split('\nExamples:')[0];
+const turns = (list) => list.flatMap(([last, text, answer]) => [{ role: 'user', content: ask(last, text) }, { role: 'assistant', content: answer }]);
+const more = [
+  ...shots,
+  ['', "what's my screen resolution?", 'yes'],
+  ['', 'write me a poem about rain', 'no'],
+  ['', 'is my internet working?', 'yes'],
+  ['', "I'm going to open up to him tonight", 'no'],
+];
 const VARIANTS = {
   now: [{ role: 'system', content: now }],
-  noAsk: [{ role: 'system', content: noAsk }],
-  short: [{ role: 'system', content: short }],
-  shots: [{ role: 'system', content: now.split('\nExamples:')[0] }, ...shots.flatMap(([last, text, answer]) => [{ role: 'user', content: ask(last, text) }, { role: 'assistant', content: answer }])],
-  shortShots: [{ role: 'system', content: short }, ...shots.flatMap(([last, text, answer]) => [{ role: 'user', content: ask(last, text) }, { role: 'assistant', content: answer }])],
+  shots: [{ role: 'system', content: header }, ...turns(shots)],
+  more: [{ role: 'system', content: header }, ...turns(more)],
 };
 
 const YES = [
@@ -73,6 +80,23 @@ const CONTEXT = [
   ['I moved old.txt to the Recycle Bin.', 'thank you', 'no'],
   ['Good luck. Which topic worries you most?', 'integration', 'no'],
 ];
+// Written after the examples were chosen, so none of them is in the question itself.
+const FRESH = [
+  ...[
+    'fire up paint', 'pull up gmail', 'bring up my pictures', 'is notepad still running?', 'kill chrome', 'restart my pc',
+    'shut down the computer', 'put the computer to sleep', 'how big is my downloads folder?', 'which apps are using the most memory?',
+    'open a new tab with github', 'find the photos from yesterday', "what's on my clipboard?", 'turn on dark mode', 'connect to my bluetooth headphones',
+    'check for windows updates', 'how long has my pc been on?', 'do I have python installed?', 'pause the music', 'maximise the window',
+    "what's the name of my wifi network?", 'make a backup of my documents folder', 'open the file I saved yesterday',
+  ].map((t) => ['[happy] Hey! Good to see you.', t, 'yes']),
+  ...[
+    'make me laugh', 'write me a haiku', 'open your heart to me', 'close your eyes and imagine a beach', 'play dead', 'run me through your day',
+    'do you know any good apps for studying?', 'what files should I keep for taxes?', 'I turned up the volume and annoyed my neighbour',
+    'move closer', 'find me a reason to get out of bed', 'turn that frown upside down', 'how much battery does a phone usually have?',
+    'forget what I just said', 'can you open up about yourself?', 'I might delete instagram, what do you think?', 'show me you care',
+    'search your memory, what is my sister called?',
+  ].map((t) => ['[happy] Hey! Good to see you.', t, 'no']),
+];
 const cases = [...YES.map((t) => ['[happy] Hey! Good to see you. What are you up to?', t, 'yes']), ...NO.map((t) => ['[happy] Hey! Good to see you. What are you up to?', t, 'no']), ...CONTEXT];
 
 async function answer(prompt, last, text) {
@@ -93,12 +117,17 @@ const lines = [];
 for (const [name, prompt] of Object.entries(VARIANTS)) {
   const started = Date.now();
   const wrong = [];
-  for (const [last, text, right] of cases) {
-    const said = await answer(prompt, last, text);
-    if (said !== right) wrong.push(`${right === 'yes' ? 'MISSED' : 'EXTRA'} ${text}`);
+  const score = [];
+  for (const [set, list] of [['old', cases], ['fresh', FRESH]]) {
+    let right = 0;
+    for (const [last, text, expected] of list) {
+      const said = await answer(prompt, last, text);
+      if (said === expected) right++;
+      else wrong.push(`${expected === 'yes' ? 'MISSED' : 'EXTRA'} ${text}`);
+    }
+    score.push(`${set} ${right}/${list.length}`);
   }
-  const missed = wrong.filter((w) => w.startsWith('MISSED')).length;
-  lines.push(`${name}: ${cases.length - wrong.length}/${cases.length} right, ${missed} missed, ${wrong.length - missed} extra, ${((Date.now() - started) / cases.length / 1000).toFixed(2)} s each`, ...wrong.map((w) => `    ${w}`));
+  lines.push(`${name}: ${score.join(', ')}, ${((Date.now() - started) / (cases.length + FRESH.length) / 1000).toFixed(2)} s each`, ...wrong.map((w) => `    ${w}`));
   console.log(lines.slice(-wrong.length - 1).join('\n'));
   writeFileSync(`${results}/sort.txt`, lines.join('\n'));
 }
