@@ -180,8 +180,9 @@ test('folders are folders, and a missing file is pointed to', async () => {
   assert.equal((await fs.stat(path.join(desktop, 'Projects'))).isDirectory(), true);
   assert.match(await run('make_folder', { path: 'Desktop/Projects' }), /already there/);
   await fs.writeFile(path.join(desktop, 'notes.txt'), 'one');
+  await fs.writeFile(path.join(desktop, 'desktop.ini'), '[.ShellClassInfo]');
   assert.match(await run('make_folder', { path: 'Desktop/notes.txt' }), /^Error: there is already a file/);
-  assert.match(await run('list_folder', { path: 'Desktop' }), /Projects\\ {2}\(folder\)\nnotes\.txt {2}3 B/);
+  assert.match(await run('list_folder', { path: 'Desktop' }), /\(2 items\)\nProjects\\ {2}\(folder\)\nnotes\.txt {2}3 B/);
   assert.match(await run('delete_file', { path: 'Documents/notes.txt' }), /not found: .*There is one at .*Desktop.notes\.txt\./);
   await fs.rm(home, { recursive: true, force: true });
 });

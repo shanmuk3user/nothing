@@ -98,10 +98,10 @@ function prepare(name, args, folders, exists) {
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
 async function listFolder(folder) {
-  const entries = await fs.readdir(folder, { withFileTypes: true });
+  // Windows' own files are left out, also from the count: told of more items than it can see, the model makes one up.
+  const entries = (await fs.readdir(folder, { withFileTypes: true })).filter((entry) => !/^(desktop\.ini|thumbs\.db)$/i.test(entry.name));
   const rows = await Promise.all(
     entries
-      .filter((entry) => !/^(desktop\.ini|thumbs\.db)$/i.test(entry.name))
       .slice(0, 200)
       .map(async (entry) => {
         const info = await fs.stat(path.join(folder, entry.name)).catch(() => null);
@@ -111,7 +111,8 @@ async function listFolder(folder) {
   );
   rows.sort((a, b) => b.folder - a.folder || a.line.localeCompare(b.line));
   const more = entries.length > 200 ? `\n(and ${entries.length - 200} more)` : '';
-  return `${folder} (${entries.length} items)\n${rows.map((row) => row.line).join('\n')}${more}`;
+  const count = `${entries.length} item${entries.length === 1 ? '' : 's'}`;
+  return `${folder} (${count})\n${rows.map((row) => row.line).join('\n')}${more}`;
 }
 
 const SKIP = /^(appdata|node_modules|\$recycle\.bin|windows|program files( \(x86\))?|programdata|system volume information)$/i;
