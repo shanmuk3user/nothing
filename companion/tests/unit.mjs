@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createSpeechDetector, wav } from '../app/listen.js';
-import { changeNotes, tidy } from '../app/brain.js';
+import path from 'node:path';
+import { bodyRequest, changeNotes, tidy } from '../app/brain.js';
 
 const require = createRequire(import.meta.url);
 const { approvalNeeded, isReadOnly, isCatastrophic, isBigFolder } = require('../desktop/policy.js');
@@ -110,4 +111,26 @@ test('a stopped turn leaves no unanswered tool call', () => {
     { role: 'assistant', content: '' },
   ]);
   assert.deepEqual(added.map((m) => m.tool_call_id ?? m.role), ['assistant', 'b', 'a']);
+});
+
+test('a file named without its folder is found where people keep things', async () => {
+  const { prepare, siteFor } = require('../desktop/tools.js');
+  const home = path.resolve('/home/sam');
+  const folders = Object.fromEntries(['desktop', 'documents', 'downloads'].map((name) => [name, path.join(home, name)]));
+  folders.home = home;
+  const there = new Set([path.join(folders.desktop, 'list.txt'), path.join(folders.desktop, 'twice.txt'), path.join(folders.documents, 'twice.txt')]);
+  const exists = (file) => there.has(file);
+  const prepared = (name, file) => prepare(name, { path: file }, folders, exists).path;
+  assert.equal(prepared('read_file', 'list.txt'), path.join(folders.desktop, 'list.txt'));
+  assert.equal(prepared('delete_file', path.join(home, 'list.txt')), path.join(folders.desktop, 'list.txt'));
+  assert.equal(prepared('delete_file', 'twice.txt'), path.join(home, 'twice.txt')); // never guess between two
+  assert.equal(prepared('write_file', 'list.txt'), path.join(home, 'list.txt'));
+  assert.equal(siteFor('the YouTube website'), 'https://www.youtube.com');
+  assert.equal(siteFor('notepad'), null);
+});
+
+test('walking and dancing are recognised', () => {
+  for (const text of ['go for a little walk', 'take a stroll', 'can you walk?']) assert.equal(bodyRequest(text), 'walk', text);
+  for (const text of ['dance for me!', "let's dance", 'Dance.']) assert.equal(bodyRequest(text), 'dance', text);
+  for (const text of ['walk me through it', 'I walked to school', 'the dance class was fun']) assert.equal(bodyRequest(text), null, text);
 });

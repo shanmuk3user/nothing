@@ -49,11 +49,24 @@ function resolvePath(input, folders, exists = require('node:fs').existsSync) {
 }
 
 const PATHS = { list_folder: 'path', find_files: 'folder', read_file: 'path', write_file: 'path', delete_file: 'path' };
+const LOOKS_FOR = new Set(['list_folder', 'read_file', 'delete_file']); // these need something that exists
+
+/** A name given without its folder: the one of that name on the desktop, in documents or in downloads. */
+function findKnown(file, folders, exists = require('node:fs').existsSync) {
+  const home = path.resolve(folders.home);
+  if (exists(file) || path.dirname(file).toLowerCase() !== home.toLowerCase()) return file;
+  const found = [folders.desktop, folders.documents, folders.downloads]
+    .map((folder) => path.join(folder, path.basename(file)))
+    .filter((candidate) => exists(candidate));
+  return found.length === 1 ? found[0] : file;
+}
 
 /** The same action with real paths, so that what you approve is what happens. */
-function prepare(name, args, folders) {
+function prepare(name, args, folders, exists) {
   const key = PATHS[name];
-  return key && args[key] ? { ...args, [key]: resolvePath(args[key], folders) } : args;
+  if (!key || !args[key]) return args;
+  const file = resolvePath(args[key], folders, exists);
+  return { ...args, [key]: LOOKS_FOR.has(name) ? findKnown(file, folders, exists) : file };
 }
 
 const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
@@ -173,6 +186,27 @@ if (-not $app) { $app = $apps | Where-Object { $_.Name -ilike $pattern } | Sort-
 if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID); "Opened $($app.Name)." }
 else { try { Start-Process $name -ErrorAction Stop; "Opened $name." } catch { "Error: no app, file or website called $name was found." } }`;
 
+// Sites often asked for by name. Used only when no app or file has the name.
+const SITES = {
+  youtube: 'https://www.youtube.com',
+  google: 'https://www.google.com',
+  gmail: 'https://mail.google.com',
+  'google drive': 'https://drive.google.com',
+  'google maps': 'https://maps.google.com',
+  github: 'https://github.com',
+  whatsapp: 'https://web.whatsapp.com',
+  instagram: 'https://www.instagram.com',
+  facebook: 'https://www.facebook.com',
+  twitter: 'https://x.com',
+  reddit: 'https://www.reddit.com',
+  netflix: 'https://www.netflix.com',
+  spotify: 'https://open.spotify.com',
+  chatgpt: 'https://chatgpt.com',
+  linkedin: 'https://www.linkedin.com',
+  wikipedia: 'https://www.wikipedia.org',
+};
+const siteFor = (name) => SITES[name.toLowerCase().replace(/^the\s+/, '').replace(/\s+(web ?site|site|app)$/, '')] ?? null;
+
 async function open(target, host) {
   const wanted = String(target ?? '').trim().replace(/^["']+|["']+$/g, '');
   if (!wanted) return 'Error: nothing to open.';
@@ -188,7 +222,11 @@ async function open(target, host) {
     const problem = await host.openPath(file);
     return problem ? `Error: ${problem}` : `Opened ${file}.`;
   }
-  return powershell(OPEN_APP, { COMPANION_TARGET: wanted }, { cwd: host.folders.home });
+  const result = await powershell(OPEN_APP, { COMPANION_TARGET: wanted }, { cwd: host.folders.home });
+  const site = siteFor(wanted);
+  if (!site || !result.startsWith('Error:')) return result;
+  await host.openExternal(site);
+  return `Opened ${site}.`;
 }
 
 /**
@@ -257,4 +295,4 @@ function describe(name, args = {}) {
   }
 }
 
-module.exports = { TOOLS, runTool, resolvePath, prepare, describe, powershell };
+module.exports = { TOOLS, runTool, resolvePath, prepare, describe, powershell, siteFor };

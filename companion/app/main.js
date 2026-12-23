@@ -288,14 +288,29 @@ async function send(text) {
       await ready(mine.controller.signal);
       status();
     }
+    const move = brain.bodyRequest(text); // walking and dancing need no tools
+    let useTool = false;
+    if (tools.length && !move) {
+      const last = chat.history.slice(0, -1).findLast((m) => m.role === 'assistant' && m.content)?.content;
+      useTool = await brain.needsPc(last, text, { signal: mine.controller.signal }).catch((error) => {
+        if (mine.controller.signal.aborted) throw error;
+        return false;
+      });
+    }
     await brain.converse(brain.chatMessages(character, chat), {
       added: mine.added,
       tools,
+      useTool,
       signal: mine.controller.signal,
       runTool: (call) => runTool(call, mine),
       onText,
     });
     parser.end();
+    // The model often forgets the tag: do what was asked anyway.
+    if (move && !mine.added.some((m) => m.content?.includes(`[${move}]`))) {
+      if (move === 'walk') goForWalk();
+      else stage.playGesture('dance');
+    }
     if (!mine.said) {
       const result = mine.added.findLast((m) => m.role === 'tool');
       if (!result) throw new Error('The chat model sent an empty reply.');
@@ -351,7 +366,10 @@ async function sideWork(task) {
 /** Have the model read the prompt now, so the next reply starts sooner. */
 function warm() {
   if (server.state !== 'ready' || !character || turn || side) return;
-  sideWork((signal) => brain.warmUp(brain.chatMessages(character, chat), { tools, signal }));
+  sideWork(async (signal) => {
+    await brain.warmUp(brain.chatMessages(character, chat), { tools, signal });
+    if (tools.length) await brain.needsPc('', 'hello', { signal }); // reads the sorting question too
+  });
 }
 
 async function reflect(signal) {
@@ -968,7 +986,8 @@ async function start() {
     stage,
     desktop,
     canWalk: (asked) =>
-      (settings.walk || asked) && !panelOpen && !turn && !voice.busy && !dragging && !resizing && ui.card.hidden &&
+      // It stands still under the mouse, so that it can be clicked and dragged.
+      (settings.walk || asked) && !onBody && !overSolid && !panelOpen && !turn && !voice.busy && !dragging && !resizing && ui.card.hidden &&
       listener.mode !== 'once' && (asked || Date.now() - lastActivity < character.body.quiet_time.sleep_after_minutes * 60000),
   });
 
