@@ -3,16 +3,34 @@ on:
   push:
     branches: [arena/858d86f4-nothing]
     paths: [.github/workflows/probe.yml]
+permissions:
+  contents: write
 jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - shell: powershell
         run: |
-          (Get-CimInstance Win32_OperatingSystem).Caption
-          (Get-CimInstance Win32_Processor).Name
-          [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)
-          $env:NUMBER_OF_PROCESSORS
-          Get-PSDrive C | Select-Object Free
-          (Get-ChildItem C:\Windows\System32\vcruntime140*.dll).Name
+          New-Item -ItemType Directory -Force results | Out-Null
+          & {
+            (Get-CimInstance Win32_OperatingSystem).Caption
+            (Get-CimInstance Win32_Processor).Name
+            "cpus=$env:NUMBER_OF_PROCESSORS ramGB=$([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1))"
+            "freeGB=$([math]::Round((Get-PSDrive C).Free/1GB,1)) workspaceDrive=$((Get-Location).Drive.Name) freeHereGB=$([math]::Round((Get-Location).Drive.Free/1GB,1))"
+            (Get-ChildItem C:\Windows\System32\vcruntime140*.dll).Name
+            Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Speech
+            "screen=$([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+            (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }
+            node --version
+          } 2>&1 | Out-File -Encoding utf8 results\probe.txt
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\results\screen.png")
+      - if: always()
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: companion\tests\report.ps1
