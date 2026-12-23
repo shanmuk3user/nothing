@@ -27,8 +27,8 @@ const TOOLS = [
     folder: text('Where to search; their user folder if empty'),
   }, ['name']),
   tool('read_file', 'Read a text file.', { path: text('The file') }, ['path']),
-  tool('make_folder', 'Create a new folder.', { path: text('The folder, for example "Desktop\\Projects"') }, ['path']),
-  tool('write_file', 'Create a text file, or replace or add to one.', {
+  tool('make_folder', 'Create a new, empty folder. Not for notes or files.', { path: text('The folder, for example "Desktop\\Projects"') }, ['path']),
+  tool('write_file', 'Create a text file such as a note or a list, or replace or add to one.', {
     path: text('The file, for example "Desktop\\list.txt"'),
     content: text('The text to write'),
     append: { type: 'boolean', description: 'Add to the end instead of replacing' },
@@ -352,7 +352,7 @@ async function runTool(name, args, host, { signal } = {}) {
         const there = await fs.stat(folder).catch(() => null);
         if (there) return there.isDirectory() ? `The folder ${folder} is already there.` : `Error: there is already a file called ${folder}.`;
         await fs.mkdir(folder, { recursive: true });
-        return `Made the folder ${folder}.`;
+        return `Made the folder ${folder}. It is empty.`;
       }
       case 'write_file': {
         const file = resolvePath(args.path, folders);

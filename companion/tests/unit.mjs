@@ -38,6 +38,11 @@ test('looking runs freely in ask mode, changing asks', () => {
   assert.ok(approvalNeeded('ask', 'write_file', { path: 'a.txt', content: 'x' }));
   assert.ok(approvalNeeded('ask', 'delete_file', { path: 'a.txt' }));
   assert.ok(approvalNeeded('ask', 'make_folder', { path: 'Desktop\\Projects' }));
+  assert.ok(approvalNeeded('ask', 'move_file', { from: 'a.txt', to: 'b.txt' }));
+  assert.ok(approvalNeeded('ask', 'close_app', { name: 'notepad' }));
+  assert.equal(approvalNeeded('full', 'close_app', { name: 'all' }), null);
+  assert.equal(approvalNeeded('full', 'move_file', { from: 'Desktop\\a.txt', to: 'Documents' }), null);
+  assert.ok(approvalNeeded('full', 'move_file', { from: 'C:\\Users\\Asha\\Documents', to: 'D:\\old' }));
   assert.equal(approvalNeeded('ask', 'system_info', {}), null);
 });
 

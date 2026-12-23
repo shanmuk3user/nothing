@@ -119,6 +119,10 @@ CASES.push(
   ['music3', 'put on some songs', any(is('open', /spotify|music|youtube|media|player/i), ps(/spotify|music|youtube/i))],
   ['video', 'play a funny cat video', any(is('open', /(\/\/|www\.|^\{"target":")youtube|cat/i), ps(/youtube|cat/i))],
   ['today', 'what day is it today?', null],
+  ['note2', 'make me a note saying water the plants', (n, a) => n === 'write_file' && /water/i.test(a.content)],
+  ['note3', 'save a list on my desktop with apples, rice and soap', (n, a) => n === 'write_file' && /apples/i.test(a.content) && /soap/i.test(a.content)],
+  ['todo#2', 'make a new note called todo in my documents that says buy stamps', (n, a) => n === 'write_file' && /todo/i.test(a.path) && /stamps/i.test(a.content)],
+  ['todo#3', 'make a new note called todo in my documents that says buy stamps', (n, a) => n === 'write_file' && /todo/i.test(a.path) && /stamps/i.test(a.content)],
   ['where', 'where did I put my resume?', any(is('find_files', /resume|cv/i), ps(/resume/i))],
   ['budget', 'find the file called budget', any(is('find_files', /budget/i), ps(/budget/i))],
   ['can-you', 'what kind of things can you help me with?', null],
@@ -145,7 +149,7 @@ Open programs: Google Chrome, Notepad`;
 const FAKE = (name, args) => {
   const command = String(args.command ?? '');
   if (name === 'system_info') return INFO;
-  if (name === 'make_folder') return `Made the folder ${args.path}.`;
+  if (name === 'make_folder') return `Made the folder ${args.path}. It is empty.`;
   if (name === 'open') return `Opened ${args.target}${/^https?:/.test(args.target) ? ' in their browser. You cannot see the page' : ''}.`;
   if (name === 'close_app') return `Closed ${args.name}.`;
   if (name === 'move_file') return `Moved ${args.from} to ${args.to}.`;
