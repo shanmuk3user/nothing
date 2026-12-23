@@ -121,6 +121,14 @@ test('turning the PC off or restarting it asks, in every mode', () => {
   for (const command of ['shutdown /a', 'Get-Process shutdown', 'echo restart']) assert.equal(approvalNeeded('full', 'run_powershell', { command }), null, command);
 });
 
+test('throwing away unsaved work asks, in every mode', () => {
+  assert.ok(approvalNeeded('full', 'click', { app: 'notepad', name: "Don't Save" }));
+  assert.ok(approvalNeeded('full', 'press_keys', { keys: 'don’t save' }));
+  assert.ok(approvalNeeded('full', 'click', { name: 'Discard changes' }));
+  assert.equal(approvalNeeded('full', 'click', { name: 'Save' }), null);
+  assert.equal(approvalNeeded('full', 'press_keys', { keys: 'delete' }), null);
+});
+
 test('a warning also shows where the ordinary questions are allowed', () => {
   // "Allow all until I quit" uses the full-freedom rules, so these must not slip through.
   assert.ok(approvalNeeded('full', 'run_powershell', { command: 'Remove-Item * -Recurse -Force' }));

@@ -315,9 +315,15 @@ $left = @($rest | ForEach-Object { $_.Name } | Sort-Object -Unique)
 $closed = @($names | Where-Object { $left -notcontains $_ })
 if ($closed) { "Closed $($closed -join ', ')." }
 if (-not $left) { return }
+# "Did NOT close" first: a small model reads "Still open: …" and still says it closed it.
 $asking = @($rest | Where-Object { $_.Owned -or -not $_.Enabled } | ForEach-Object { $_.Name } | Sort-Object -Unique)
-if ($asking) { "Still open: $($left -join ', '). $($asking -join ' and ') is showing a question, probably whether to save. Tell them that and ask what to do; then click the button they choose." }
-else { "Still open: $($left -join ', ')." }`;
+if (-not $asking) { "$($left -join ' and ') did NOT close and is still open."; return }
+$question = $rest | Where-Object { $_.Owned } | Select-Object -First 1
+$buttons = if ($question) { [Desk]::Buttons($question.Handle) }
+$about = if (-not $buttons -or ($buttons -match 'save')) { 'whether to save the changes' } else { 'a question first' }
+"$($asking -join ' and ') did NOT close: it is asking $about$(if ($buttons) { " (buttons: $($buttons -join ', '))" })."
+$others = @($left | Where-Object { $asking -notcontains $_ })
+if ($others) { "$($others -join ' and ') did not close either." }`;
 
 async function moveFile(from, to, host) {
   await fs.stat(from);
@@ -370,6 +376,11 @@ async function control(name, args, host, { signal }) {
   };
   const run = () => powershell(SCRIPTS[name], env, { signal, cwd: host.folders.home });
   let result = await run();
+  // A small model "presses" a button such as Don't Save as if it were a key, so click it then.
+  if (name === 'press_keys' && result.startsWith('Error: there is no key called')) {
+    const clicked = await powershell(SCRIPTS.click, { ...env, COMPANION_NAME: env.COMPANION_KEYS }, { signal, cwd: host.folders.home });
+    return clicked.startsWith('Clicked') ? clicked : result;
+  }
   if (!result.startsWith('NOT_OPEN')) return result;
   if (name !== 'type_text') return `Error: ${app} is not open. Open it first.`;
   // "Type this in Notepad" with no Notepad yet: open it, then type.

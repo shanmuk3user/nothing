@@ -30,6 +30,7 @@ public static class Desk {
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char c);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr data);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
@@ -111,6 +112,26 @@ public static class Desk {
       return true;
     }, IntPtr.Zero);
     return found;
+  }
+
+  // The buttons of a question: a window with buttons and no box to type in. None otherwise.
+  public static string[] Buttons(IntPtr window) {
+    List<string> buttons = new List<string>();
+    bool typing = false;
+    EnumChildWindows(window, delegate(IntPtr child, IntPtr data) {
+      if (!IsWindowVisible(child)) return true;
+      StringBuilder kind = new StringBuilder(256);
+      GetClassName(child, kind, kind.Capacity);
+      string name = kind.ToString().ToLowerInvariant();
+      if (name.Contains("edit") || name.Contains("scintilla")) typing = true;
+      if (name == "button") {
+        StringBuilder text = new StringBuilder(256);
+        GetWindowText(child, text, text.Capacity);
+        if (text.Length > 0) buttons.Add(text.ToString().Replace("&", ""));
+      }
+      return true;
+    }, IntPtr.Zero);
+    return typing ? new string[0] : buttons.ToArray();
   }
 
   // What clicking the X does.
@@ -220,6 +241,8 @@ function Get-AllParts {
 
 const TYPE = String.raw`
 if (-not $target) { 'Error: there is no window to type into.'; return }
+# In a question with only buttons, typed letters press them: "n" is Don't Save.
+if ($target.Owned -and ($buttons = [Desk]::Buttons($target.Handle))) { "Error: nothing was typed. $where is asking a question with the buttons $($buttons -join ', '). Press one with click, by its name."; return }
 if (-not [Desk]::Focus($target.Handle)) { "Error: could not bring $where to the front."; return }
 [Desk]::Type($env:COMPANION_TEXT)
 "Typed it into $where."
@@ -238,7 +261,7 @@ foreach ($combo in ($text -split '(?:\s*(?:,|;|\bthen\b)\s*)|\s+' | Where-Object
     foreach ($key in ($combo -split '\+' | Where-Object { $_ })) {
       if ($codes.ContainsKey($key)) { $keys += $codes[$key]; continue }
       $scan = if ($key.Length -eq 1) { [Desk]::VkKeyScan([char]$key) } else { -1 }
-      if ($scan -eq -1) { "Error: there is no key called $key. To write text, use type_text."; return }
+      if ($scan -eq -1) { "Error: there is no key called $key. To press a button on the screen, use click with its name; to write text, use type_text."; return }
       if ($scan -band 0x100) { $keys += 0x10 }
       $keys += $scan -band 0xFF
     }
@@ -275,7 +298,7 @@ const CLICK = String.raw`
 if (-not $target) { 'Error: there is no window to click in.'; return }
 [void][Desk]::Focus($target.Handle)
 function Format-Name($name) {
-  ($name -replace '&', '' -replace '\t.*$', '' -replace '\s*\((ctrl|alt|shift|f\d)[^)]*\)\s*$', '' -replace '\.\.\.|\u2026', '' -replace '\s+', ' ').Trim().ToLower()
+  ($name -replace '&', '' -replace '\u2019', "'" -replace '\t.*$', '' -replace '\s*\((ctrl|alt|shift|f\d)[^)]*\)\s*$', '' -replace '\.\.\.|\u2026', '' -replace '\s+', ' ').Trim().ToLower()
 }
 $wanted = Format-Name ($env:COMPANION_NAME -replace '\s+(button|menu|tab|link|option|icon)$', '')
 $parts = Get-AllParts

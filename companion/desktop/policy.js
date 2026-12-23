@@ -104,6 +104,7 @@ function isShutdown(command) {
 }
 
 const HARD_TO_UNDO = /\b(shut ?down|restart|format|erase|reset|uninstall|delete (all|permanently)|empty (the )?recycle bin)\b/i;
+const DISCARDS = /\b(don['’]?t save|do not save|discard|without saving)\b/i;
 const SOUND_KEYS = /^\s*((volume[ _-]?(up|down|mute)|mute|play([ _/-]?pause)?|pause|(next|previous)([ _-]?track)?)\b\s*(,|;|then)?\s*)+$/i;
 
 /** What asks in every mode: destroying a lot at once, or stopping the PC. */
@@ -117,7 +118,10 @@ function warning(name, args) {
     if (isCatastrophic(args.text)) return 'If this is typed into a command window, it could wipe a drive or a whole folder.';
     if (isShutdown(args.text)) return 'If this is typed into a command window, it turns off or restarts your PC.';
   }
-  if (name === 'click' && HARD_TO_UNDO.test(String(args.name))) return 'This could be hard to undo.';
+  // A button can also be named in press_keys, which then clicks it.
+  const button = name === 'click' ? String(args.name) : name === 'press_keys' ? String(args.keys) : '';
+  if (DISCARDS.test(button)) return 'This throws away unsaved work.';
+  if (HARD_TO_UNDO.test(button)) return 'This could be hard to undo.';
   if (name === 'delete_file' && isBigFolder(args.path)) return 'This is a whole folder.';
   if (name === 'move_file' && isBigFolder(args.from)) return 'This is a whole folder.';
   return null;
