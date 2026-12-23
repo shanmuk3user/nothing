@@ -194,7 +194,7 @@ const SORTED = [
   ['', 'what can you do on my computer?', 'no'],
   ['', 'where did I save my essay?', 'yes'],
   ['', 'did you close it?', 'no'],
-  ['', 'look up cheap trains to Delhi', 'yes'],
+  ['', 'look up cheap train tickets', 'yes'],
   ['', 'tell me a story', 'no'],
   ['', 'is my internet working?', 'yes'],
   ['Do you want me to delete it?', 'yes do it', 'yes'],
