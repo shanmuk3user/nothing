@@ -69,7 +69,9 @@ Ask in plain words: "open Spotify", "search for cheap flights to Tokyo", "what's
 folder?", "make a shopping list on my desktop", "how much battery or free space do I have?",
 "close Notepad".
 
-Even with full freedom it asks before wiping a drive or a whole folder such as Documents.
+Even with full freedom it asks before the usual commands that would wipe a drive or a whole folder
+such as Documents, or empty the Recycle Bin. That check reads the command's text, so do not count
+on it to catch everything.
 
 **Please know the risks before choosing full freedom.** This is a small AI model. It can
 misunderstand you, pick the wrong file or write a wrong command. Text inside a file or web
