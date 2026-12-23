@@ -100,7 +100,7 @@ test('speech is cut out between silences', () => {
 });
 
 test('notes keep facts, not the things that were asked', () => {
-  const notes = changeNotes(['Has a cat'], 'new: Arjun asked what to do tonight\nnew: Their maths exam is on Friday.\n1: Has a cat named Miso');
+  const notes = changeNotes(['Has a cat'], 'new: Sam asked what to do tonight\nnew: Their maths exam is on Friday.\n1: Has a cat named Miso');
   assert.deepEqual(notes, ['Has a cat named Miso', 'Their maths exam is on Friday.']);
 });
 
@@ -125,6 +125,10 @@ test('a file named without its folder is found where people keep things', async 
   assert.equal(prepared('delete_file', path.join(home, 'list.txt')), path.join(folders.desktop, 'list.txt'));
   assert.equal(prepared('delete_file', 'twice.txt'), path.join(home, 'twice.txt')); // never guess between two
   assert.equal(prepared('write_file', 'list.txt'), path.join(home, 'list.txt'));
+  const moved = (from, to) => prepare('move_file', { from, to }, folders, exists);
+  assert.equal(moved('list.txt', 'shopping.txt').to, path.join(folders.desktop, 'shopping.txt')); // a new name stays put
+  assert.equal(moved('list.txt', 'Documents').to, folders.documents);
+  assert.equal(moved('list.txt', 'Desktop/Projects').to, path.join(folders.desktop, 'Projects'));
   assert.equal(siteFor('the YouTube website'), 'https://www.youtube.com');
   assert.equal(siteFor('notepad'), null);
 });
@@ -133,4 +137,22 @@ test('walking and dancing are recognised', () => {
   for (const text of ['go for a little walk', 'take a stroll', 'can you walk?']) assert.equal(bodyRequest(text), 'walk', text);
   for (const text of ['dance for me!', "let's dance", 'Dance.']) assert.equal(bodyRequest(text), 'dance', text);
   for (const text of ['walk me through it', 'I walked to school', 'the dance class was fun']) assert.equal(bodyRequest(text), null, text);
+});
+
+test('files are moved and renamed without overwriting', async () => {
+  const fs = require('node:fs/promises');
+  const { runTool } = require('../desktop/tools.js');
+  const home = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'companion-'));
+  const desktop = path.join(home, 'Desktop');
+  await fs.mkdir(path.join(desktop, 'Projects'), { recursive: true });
+  await fs.writeFile(path.join(desktop, 'notes.txt'), 'one');
+  await fs.writeFile(path.join(desktop, 'other.txt'), 'two');
+  const host = { folders: { home, desktop, documents: path.join(home, 'Documents'), downloads: path.join(home, 'Downloads') } };
+  const move = (from, to) => runTool('move_file', { from, to }, host);
+  assert.match(await move('notes.txt', 'other.txt'), /already exists/);
+  assert.match(await move('notes.txt', 'Desktop/Projects'), /^Moved /);
+  assert.equal(await fs.readFile(path.join(desktop, 'Projects', 'notes.txt'), 'utf8'), 'one');
+  assert.match(await move('other.txt', 'Other.txt'), /^Moved /);
+  assert.match(await move('missing.txt', 'x.txt'), /not found/);
+  await fs.rm(home, { recursive: true, force: true });
 });

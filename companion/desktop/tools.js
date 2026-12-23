@@ -15,6 +15,9 @@ const TOOLS = [
   tool('open', 'Open an app, a file, a folder or a website on their PC.', {
     target: text('App name like "notepad" or "spotify", a full path, or a web address'),
   }, ['target']),
+  tool('close_app', 'Close a program that is open on their PC. It can still ask them about unsaved work.', {
+    name: text('The program, for example "notepad" or "chrome", or "all"'),
+  }, ['name']),
   tool('list_folder', 'List the files and folders inside a folder.', {
     path: text('Folder, for example "Desktop" or "C:\\Users"'),
   }, ['path']),
@@ -28,6 +31,10 @@ const TOOLS = [
     content: text('The text to write'),
     append: { type: 'boolean', description: 'Add to the end instead of replacing' },
   }, ['path', 'content']),
+  tool('move_file', 'Move or rename a file or folder.', {
+    from: text('What to move or rename'),
+    to: text('The new name, or the folder to move it into'),
+  }, ['from', 'to']),
   tool('delete_file', 'Delete a file or folder. It goes to the Recycle Bin.', { path: text('What to delete') }, ['path']),
   tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as system information, settings, or closing programs.', {
     command: text('The PowerShell command'),
@@ -63,6 +70,14 @@ function findKnown(file, folders, exists = require('node:fs').existsSync) {
 
 /** The same action with real paths, so that what you approve is what happens. */
 function prepare(name, args, folders, exists) {
+  if (name === 'move_file') {
+    if (!args.from || !args.to) return args;
+    const from = findKnown(resolvePath(args.from, folders, exists), folders, exists);
+    const to = String(args.to).trim();
+    // A new name alone keeps it where it is.
+    const newName = !/[\\/]/.test(to) && !folders[to.toLowerCase()];
+    return { ...args, from, to: newName ? path.join(path.dirname(from), to) : resolvePath(to, folders, exists) };
+  }
   const key = PATHS[name];
   if (!key || !args[key]) return args;
   const file = resolvePath(args[key], folders, exists);
@@ -207,6 +222,49 @@ const SITES = {
 };
 const siteFor = (name) => SITES[name.toLowerCase().replace(/^the\s+/, '').replace(/\s+(web ?site|site|app)$/, '')] ?? null;
 
+// Asks each window to close, as clicking its X does, so programs can still offer to save.
+const CLOSE_APPS = `$name = $env:COMPANION_TARGET
+$keep = 'electron','llama-server','whisper-server','explorer','TextInputHost','ShellExperienceHost','SearchHost','StartMenuExperienceHost'
+$every = $name -match '^(all|everything)( (the )?(windows|apps|programs))?$'
+$pattern = '*' + [WildcardPattern]::Escape($name) + '*'
+function Find-Windows {
+  @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $keep -notcontains $_.ProcessName -and ($every -or $_.ProcessName -like $pattern -or $_.MainWindowTitle -like $pattern -or $_.Description -like $pattern) })
+}
+# Folder windows belong to Windows Explorer, so they are closed one by one.
+$shell = New-Object -ComObject Shell.Application
+$folders = @($shell.Windows() | Where-Object { $every -or $name -match '^(file )?explorer$' -or ($_.LocationName -and $name -match [regex]::Escape($_.LocationName)) })
+foreach ($window in $folders) { "Closed the $($window.LocationName) folder window."; $window.Quit() }
+$found = Find-Windows
+if (-not $found) { if (-not $folders) { "Error: no open program called $name was found." }; return }
+$names = $found | ForEach-Object { $_.ProcessName } | Sort-Object -Unique
+$asked = @{}
+foreach ($round in 1..5) {
+  $next = @(Find-Windows | Where-Object { -not $asked[$_.MainWindowHandle] })
+  if (-not $next) { break }
+  foreach ($process in $next) { $asked[$process.MainWindowHandle] = $true; $null = $process.CloseMainWindow() }
+  Start-Sleep -Milliseconds 700
+}
+$left = @(Find-Windows | ForEach-Object { $_.ProcessName } | Sort-Object -Unique)
+$closed = @($names | Where-Object { $left -notcontains $_ })
+if ($closed) { "Closed $($closed -join ', ')." }
+if ($left) { "Still open: $($left -join ', '). It may be asking about unsaved work." }`;
+
+async function moveFile(from, to, host) {
+  await fs.stat(from);
+  const same = () => from.toLowerCase() === to.toLowerCase(); // a change of capitals only
+  if (!same() && (await fs.stat(to).catch(() => null))?.isDirectory()) to = path.join(to, path.basename(from));
+  if (!same() && (await fs.stat(to).catch(() => null))) return `Error: ${to} already exists.`;
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  try {
+    await fs.rename(from, to);
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error; // another drive: copy, then put the original in the bin
+    await fs.cp(from, to, { recursive: true, errorOnExist: true, force: false });
+    await host.trashItem(from);
+  }
+  return `Moved ${from} to ${to}.`;
+}
+
 async function open(target, host) {
   const wanted = String(target ?? '').trim().replace(/^["']+|["']+$/g, '');
   if (!wanted) return 'Error: nothing to open.';
@@ -239,6 +297,11 @@ async function runTool(name, args, host, { signal } = {}) {
     switch (name) {
       case 'open':
         return await open(args.target, host);
+      case 'close_app': {
+        const wanted = String(args.name ?? '').trim().replace(/\.exe$/i, '');
+        if (!wanted) return 'Error: which program?';
+        return await powershell(CLOSE_APPS, { COMPANION_TARGET: wanted }, { signal, cwd: folders.home });
+      }
       case 'list_folder':
         return await listFolder(resolvePath(args.path || folders.home, folders));
       case 'find_files':
@@ -252,6 +315,11 @@ async function runTool(name, args, host, { signal } = {}) {
         if (args.append === true || args.append === 'true') await fs.appendFile(file, content);
         else await fs.writeFile(file, content);
         return `Saved ${content.length} characters to ${file}.`;
+      }
+      case 'move_file': {
+        if (!args.from || !args.to) return 'Error: say what to move and where to.';
+        const { from, to } = prepare('move_file', args, folders);
+        return await moveFile(from, to, host);
       }
       case 'delete_file': {
         const file = resolvePath(args.path, folders);
@@ -278,6 +346,10 @@ function describe(name, args = {}) {
   switch (name) {
     case 'open':
       return `Open ${short(args.target)}`;
+    case 'close_app':
+      return `Close ${short(args.name)}`;
+    case 'move_file':
+      return `Move ${short(args.from)} to ${short(args.to)}`;
     case 'list_folder':
       return `Look in ${short(args.path)}`;
     case 'find_files':

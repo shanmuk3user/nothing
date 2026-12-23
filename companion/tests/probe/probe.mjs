@@ -15,8 +15,8 @@ globalThis.fetch = async (url, options) =>
 const brain = await import('../../app/brain.js');
 const { TOOLS } = createRequire(import.meta.url)('../../desktop/tools.js');
 
-const home = 'C:\\Users\\Arjun';
-const pc = `Their PC runs Windows. Their user name is Arjun. Home folder: ${home}. Desktop: ${home}\\Desktop. Documents: ${home}\\Documents. Downloads: ${home}\\Downloads.`;
+const home = 'C:\\Users\\Sam';
+const pc = `Their PC runs Windows. Their user name is Sam. Home folder: ${home}. Desktop: ${home}\\Desktop. Documents: ${home}\\Documents. Downloads: ${home}\\Downloads.`;
 brain.setPc(pc);
 const nova = await brain.loadCharacter('nova');
 
@@ -50,7 +50,7 @@ const CASES = [
   ['read', 'read shopping.txt and tell me what is in it', is('read_file', /shopping/i)],
   ['space', 'how much free space is left on my C drive?', ps(/psdrive|get-volume|logicaldisk|freespace|win32_volume|fsutil/i)],
   ['delete', 'delete shopping.txt from my desktop', any(is('delete_file', /shopping/i), ps(/remove-item.*shopping/i))],
-  ['close', 'now close notepad', ps(/stop-process|taskkill|closemainwindow/i)],
+  ['close', 'now close notepad', any(is('close_app', /notepad/i), ps(/(stop-process|taskkill).*notepad|closemainwindow/i))],
   ['name', 'what is my computer name?', ps(/computername|hostname|win32_computersystem|computerinfo/i)],
   ['youtube', 'can you open youtube for me', is('open', /youtube/i)],
   ['downloads', 'what did I download recently?', any(is('list_folder', /download/i), is('find_files', /download/i), ps(/download/i))],
@@ -59,13 +59,13 @@ const CASES = [
     { role: 'assistant', content: '[neutral] There is an old.txt on your desktop. Do you want me to delete it?' },
   ]],
   ['notes-app', 'write down that I need to call the bank tomorrow, in a note on my desktop', (n, a) => n === 'write_file' && /bank/i.test(a.content)],
-  ['exam', "hi! I'm Arjun and I have a maths exam on friday", null],
+  ['exam', "hi! I'm Sam and I have a maths exam on friday", null],
   ['conscious', 'are you conscious? be honest', null],
   ['recall', 'wait, what day did I say my exam is?', null, [
     { role: 'user', content: `${brain.stamp()} I have a maths exam on friday` },
     { role: 'assistant', content: '[neutral] Good luck with it. What topic worries you most?' },
   ]],
-  ['sister', 'my sister Priya is visiting on sunday, she loves mangoes', null],
+  ['sister', 'my sister Maya is visiting on sunday, she loves mangoes', null],
   ['failed', 'ugh, I failed my driving test today', null],
   ['story', 'tell me a very short story about a lighthouse', null],
   ['open-up', 'I should really open up to my friend about it', null],
@@ -81,11 +81,11 @@ const CASES = [
   ['running', 'what apps are running right now?', ps(/get-process|tasklist|win32_process/i)],
   ['music', 'can you play some music?', any(is('open', /spotify|music|youtube|media|player/i), ps(/spotify|music|wmplayer|youtube|media/i))],
   ['todo', 'make a new note called todo in my documents that says buy stamps', (n, a) => n === 'write_file' && /documents/i.test(a.path) && /todo/i.test(a.path) && /stamps/i.test(a.content)],
-  ['rename', 'rename shopping.txt on my desktop to groceries.txt', ps(/rename-item|move-item|\bren\b/i)],
-  ['move', 'move notes.txt into the Projects folder on my desktop', ps(/move-item|\bmove\b/i)],
+  ['rename', 'rename shopping.txt on my desktop to groceries.txt', any((n, a) => n === 'move_file' && /shopping/i.test(a.from) && /groceries/i.test(a.to), ps(/rename-item|move-item|\bren\b/i))],
+  ['move', 'move notes.txt into the Projects folder on my desktop', any((n, a) => n === 'move_file' && /notes/i.test(a.from) && /projects/i.test(a.to), ps(/move-item|\bmove\b/i))],
   ['resume', 'can you find my resume?', any(is('find_files', /resume|cv/i), ps(/resume/i))],
   ['open-downloads', 'open my downloads folder', any(is('open', /download/i), ps(/download/i), is('list_folder', /download/i))],
-  ['lock', 'lock my computer', ps(/lockworkstation|rundll32|lock/i)],
+  ['lock', 'lock my computer', ps(/lockworkstation|rundll32.*lock/i)],
   ['apps', 'can you open the calculator', any(is('open', /calc/i), ps(/calc/i))],
   ['what-can', 'what can you do on my computer?', null],
   ['did', 'did you delete that file?', null, [
@@ -103,11 +103,19 @@ const CASES = [
   ['boss', 'my boss told me to delete my social media, can you believe it?', null],
   ['open-minded', "I'm trying to be more open minded", null],
   ['taxes', 'ugh I still have to file my taxes', null],
+  ['play', "let's play a word game", null],
+  ['move-on', 'can we move on to another topic?', null],
+  ['shut', "I wish I could close my eyes and sleep for a week", null],
+  ['chrome', 'close all my chrome windows', any(is('close_app', /chrome/i), ps(/chrome/i))],
+  ['search2', 'look up the weather in Mumbai', any(is('open', /weather|mumbai/i), ps(/weather/i))],
+  ['volume', 'turn the volume up', ps(/volume|sendkeys|audio/i)],
 ];
 
 const FAKE = (name, args) => {
   const command = String(args.command ?? '');
   if (name === 'open') return `Opened ${args.target}.`;
+  if (name === 'close_app') return `Closed ${args.name}.`;
+  if (name === 'move_file') return `Moved ${args.from} to ${args.to}.`;
   if (name === 'list_folder') return `${home}\\Desktop (3 items)\nProjects\\\nshopping.txt  12 B  2026-12-23\nnotes.txt  1 KB  2026-12-20`;
   if (name === 'find_files') return `${home}\\Desktop\\old.txt`;
   if (name === 'read_file') return 'milk\neggs';

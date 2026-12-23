@@ -178,9 +178,9 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
 // Left to choose, a small model often says "Opening it now" and calls nothing. So a short question
 // first sorts the message, and a request for the PC must then be answered with a tool call.
 const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files and run commands.
-Answer "yes" if the new message asks it to do something on the PC now, or to look up something on the PC such as files, downloads, programs, battery, disk space, settings or system information.
+Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, settings or system information.
 Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.
-Examples: "open spotify" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
+Examples: "open spotify" yes. "play some music" yes. "search for cheap flights" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
 
 /** Whether a message asks for something to be done or looked up on the PC. `last` is what was said before it. */
 export async function needsPc(last, text, { signal } = {}) {

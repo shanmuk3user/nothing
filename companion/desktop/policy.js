@@ -65,6 +65,7 @@ function approvalNeeded(mode, name, args = {}) {
   if (mode === 'full') {
     if (name === 'run_powershell' && isCatastrophic(args.command)) return 'This could wipe a drive or a whole folder.';
     if (name === 'delete_file' && isBigFolder(args.path)) return 'This is a whole folder.';
+    if (name === 'move_file' && isBigFolder(args.from)) return 'This is a whole folder.';
     return null;
   }
   switch (name) {
@@ -78,6 +79,8 @@ function approvalNeeded(mode, name, args = {}) {
     }
     case 'run_powershell':
       return isReadOnly(args.command) ? null : 'This command can change things on your PC.';
+    case 'close_app':
+      return 'This closes a program.';
     default:
       return 'This changes files on your PC.';
   }

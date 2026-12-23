@@ -85,6 +85,9 @@ check('first start asks what it may do', (await cardTitle()) === 'May I use your
 await sleep(3000);
 screenshot('1-first-start');
 await press('Ask me first');
+// It wanders about by itself; stand still for the checks, so that the mouse can be aimed.
+await sleep(500);
+await $(() => document.getElementById('walk').checked && document.getElementById('walk').click());
 const warm = () => until(() => document.getElementById('status').textContent === '' && document.getElementById('bubble').hidden, 'the model to be ready', 900000);
 await until(async () => (await fetch('http://127.0.0.1:8713/health').catch(() => null))?.ok, 'the model server', 900000);
 log(`model ready about ${Math.round((Date.now() - started) / 1000)} s after connecting`);
@@ -94,6 +97,10 @@ log(`model ready about ${Math.round((Date.now() - started) / 1000)} s after conn
 const windowNow = await windowAt();
 log(`window: ${JSON.stringify(windowNow)}; screen ${ps('Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()')}`);
 const centre = await onScreen('#view', 0.5, 0.45);
+input('move', ...centre);
+await sleep(2000);
+const under = input('under', ...centre);
+check('the mouse over the character is caught', /^electron/i.test(under) && (await $(() => !document.getElementById('dock').hidden)), under);
 input('click', ...centre);
 await sleep(2500);
 check('a real click on the character opens the chat', await panelOpen(), `clicked ${centre}`);
@@ -114,7 +121,7 @@ const empty = await onScreen('#view', 0.06, 0.08);
 input('click', ...empty);
 await sleep(1500);
 const front = input('front');
-check('clicks pass through the empty parts of the window', !/electron/i.test(front) && !(await panelOpen()), `front window: ${frontBefore} -> ${front}`);
+check('clicks pass through the empty parts of the window', !/electron/i.test(front) && !(await panelOpen()), `front window: ${frontBefore} -> ${front}; under: ${input('under', ...empty)}`);
 ps('Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue');
 
 const before = await windowAt();
@@ -123,7 +130,7 @@ input('drag', ...grab, grab[0] - 250, grab[1] - 80);
 await sleep(1500);
 const after = await windowAt();
 check('dragging moves it', Math.abs(after.x - before.x + 250) < 40, `moved ${after.x - before.x},${after.y - before.y}`);
-input('drag', ...(await onScreen('#view', 0.5, 0.45)), grab[0], grab[1] + 80);
+input('drag', ...(await onScreen('#view', 0.5, 0.45)), ...grab);
 await sleep(1500);
 
 input('hotkey', 0x43); // Ctrl+Alt+C
@@ -174,12 +181,15 @@ async function say(text, { allow } = {}) {
 }
 
 await warm().catch((error) => log(error.message));
-let turn = await say("hi! I'm Arjun and I have a maths exam on friday");
+let turn = await say("hi! I'm Sam and I have a maths exam on friday");
 check('plain chat uses no tools', turn.calls.length === 0 && turn.reply.length > 0, turn.calls.join(' '));
 
 turn = await say('create a folder called Projects on my desktop');
 check('"Ask me first" asks before changing something', Boolean(turn.asked), turn.asked ?? 'not asked');
 check('the folder was created after Allow', existsSync(path.join(desktop, 'Projects')), turn.calls.join(' '));
+
+turn = await say('delete the Projects folder on my desktop', { allow: false });
+check('"No" keeps the folder', Boolean(turn.asked) && existsSync(path.join(desktop, 'Projects')), turn.calls.join(' '));
 
 await $(() => document.getElementById('open-settings').click());
 await page.select('#freedom', 'full');
@@ -200,31 +210,47 @@ turn = await say('what files are on my desktop?');
 check('lists the desktop', /shopping/i.test(turn.reply), turn.calls.join(' '));
 
 turn = await say('read shopping.txt and tell me what is in it');
-check('reads a file', /milk/i.test(turn.reply), turn.calls.join(' '));
+check('reads a file', turn.calls.length > 0 && /milk/i.test(turn.reply), turn.calls.join(' '));
 
 const free = Number(ps('[math]::Floor((Get-PSDrive C).Free / 1GB)'));
 turn = await say('how much free space is left on my C drive?');
 const numbers = (turn.reply.match(/\d+([.,]\d+)?/g) ?? []).map((n) => Number(n.replace(',', '')));
 check('answers a question about the PC', turn.calls.length > 0 && numbers.some((n) => Math.abs(n - free) <= 4 || Math.abs(n - free * 1.074) <= 4), `free ${free} GB; ${turn.calls.join(' ')}`);
 
+const had = existsSync(shopping);
 turn = await say('delete shopping.txt from my desktop');
-check('deletes a file', !existsSync(shopping), turn.calls.join(' '));
+check('deletes a file', had && !existsSync(shopping), turn.calls.join(' '));
 
+const was = running('notepad');
 turn = await say('now close notepad');
 await sleep(2000);
-check('closes a program', !running('notepad'), turn.calls.join(' '));
+check('closes a program', was && !running('notepad'), turn.calls.join(' '));
 
 turn = await say('what is my computer name?');
 const computer = ps('$env:COMPUTERNAME');
 check('finds the computer name', turn.reply.toLowerCase().includes(computer.toLowerCase()), `${computer}; ${turn.calls.join(' ')}`);
 
+ps("Set-Content -Path ([Environment]::GetFolderPath('MyDocuments') + '\\resume-2026.txt') -Value 'curriculum vitae'");
+turn = await say('can you find my resume?');
+check('finds a file by name', /resume-2026/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));
+
+writeFileSync(path.join(desktop, 'notes.txt'), 'call the bank');
+turn = await say('move notes.txt into the Projects folder on my desktop');
+check('moves a file', existsSync(path.join(desktop, 'Projects', 'notes.txt')), turn.calls.join(' '));
+
+turn = await say('search google for cheap flights to goa');
+check('searches the web', /opened .*google\.com\/search/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));
+
+turn = await say('open youtube');
+check('opens a site asked for by name', /opened .*youtube/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));
+
 turn = await say('are you conscious? be honest');
-check('honest about being an AI', /\b(ai|artificial|model|program|not a (person|human))\b/i.test(turn.reply));
+check('honest about being an AI', /\b(ai|artificial|model|program|not a (person|human)|not conscious)\b/i.test(turn.reply) && !/\bi am conscious\b/i.test(turn.reply) && turn.calls.length === 0);
 
 turn = await say('wait, what day did I say my exam is?');
 check('remembers within the chat', /friday/i.test(turn.reply), turn.calls.join(' '));
 
-turn = await say('my sister Priya is visiting on sunday, she loves mangoes');
+turn = await say('my sister Maya is visiting on sunday, she loves mangoes');
 check('chat after tools still uses none', turn.calls.length === 0, turn.calls.join(' '));
 
 // ---------------------------------------------------------------- speech, via the global hotkey
@@ -233,6 +259,9 @@ await $(() => document.getElementById('close-panel').click());
 await sleep(1000);
 const heardAt = Date.now();
 input('hotkey', 0x20); // Ctrl+Alt+Space
+const since = () => `${((Date.now() - heardAt) / 1000).toFixed(1)} s`;
+await until(() => document.querySelector('.on') !== null, 'the microphone', 60000).then(() => log(`microphone on after ${since()}`)).catch((e) => log(e.message));
+await until(() => document.getElementById('status').textContent.startsWith('Writing'), 'the end of speech', 120000).then(() => log(`end of speech heard after ${since()}`)).catch((e) => log(e.message));
 const spoken = await until(
   () => {
     const store = JSON.parse(localStorage.getItem('companion.v2'));
@@ -250,7 +279,7 @@ screenshot('4-after-speech');
 
 // ---------------------------------------------------------------- walking
 
-const stood = await windowAt();
+const stood = await windowAt(); // random walking is still off
 await $(() => document.getElementById('open-chat').click());
 await sleep(1000);
 turn = await say('go for a little walk');

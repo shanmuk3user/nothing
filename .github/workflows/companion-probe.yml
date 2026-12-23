@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [forced2, forced2shots]
+        variant: [forced2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
