@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 WORK = Path(os.environ.get('WORK', '/mnt/vm'))
-OUT = WORK / 'out'
+OUT = Path(os.environ.get('OUT') or WORK / 'out')  # where pictures and recordings go
 
 
 class Qmp:

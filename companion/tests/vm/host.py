@@ -7,6 +7,7 @@ as git blobs listed in the notes of another one. Temporary: used while testing, 
 import base64
 import io
 import json
+import shutil
 import os
 import queue
 import subprocess
@@ -31,8 +32,11 @@ SHARE = WORK / 'share'  # what the guest can download
 PORT = 8123
 IDLE = 75 * 60  # give up when nothing has been asked for this long
 AUDIO = Path('/tmp/xdg')
+GUEST = OUT / 'guest'  # pictures and files made for scripts running in the guest
+SAY = WORK / 'say'  # recordings the guest wants spoken into its microphone
 
 report = {'vm': VM, 'progress': [], 'results': {}}
+lock = threading.Lock()
 jobs = {'user': queue.Queue(), 'admin': queue.Queue()}
 answers, waiting, seen = {}, {}, {}
 
@@ -54,8 +58,9 @@ def gh(*args, data=None):
 
 
 def publish():
-    body = json.dumps({'body': json.dumps(report, indent=1)})
-    gh('-X', 'PATCH', f'repos/{REPO}/releases/{RESULTS}', '--input', '-', data=body)
+    with lock:
+        body = json.dumps({'body': json.dumps(report, indent=1)})
+        gh('-X', 'PATCH', f'repos/{REPO}/releases/{RESULTS}', '--input', '-', data=body)
 
 
 def blob_up(payload):
@@ -63,20 +68,18 @@ def blob_up(payload):
     return json.loads(gh(f'repos/{REPO}/git/blobs', '--input', '-', data=body))['sha']
 
 
-def pack(text):
-    """What was printed, plus every file put in OUT, as one blob."""
+def pack(text, folder):
+    """What was printed, plus every file made for this step, as one blob."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w:gz') as tar:
         data = text.encode()
         info = tarfile.TarInfo('output.txt')
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
-        for file in sorted(OUT.iterdir()):
+        for file in sorted(folder.iterdir()) if folder.is_dir() else []:
             if file.is_file() and file.stat().st_size < 30_000_000:
                 tar.add(file, arcname=file.name)
-    for file in OUT.iterdir():
-        if file.is_file():
-            file.unlink()
+                file.unlink()
     return blob_up(buffer.getvalue())
 
 
@@ -122,8 +125,22 @@ class Handler(BaseHTTPRequestHandler):
             waiting.setdefault(parts[2], threading.Event()).set()
             return self.reply(200)
         if parts[1] == 'upload':
-            (OUT / Path(parts[2]).name).write_bytes(data)
+            (GUEST / Path(parts[2]).name).write_bytes(data)
             return self.reply(200)
+        if parts[1] == 'say':
+            (SAY / Path(parts[2]).name).write_bytes(data)
+            return self.reply(200)
+        if parts[1] == 'ctl':  # the mouse, keys, sound and screenshots, for a script inside the guest
+            args = [str(arg) for arg in json.loads(data)]
+            if args[0] == 'say':
+                args[1] = str(SAY / Path(args[1]).name)
+            try:
+                done = subprocess.run([sys.executable, str(HERE / 'vmctl.py'), *args], capture_output=True, text=True,
+                                      timeout=600, env={**os.environ, 'OUT': str(GUEST), 'WORK': str(WORK)})
+            except subprocess.TimeoutExpired:
+                return self.reply(500, b'timeout', 'text/plain')
+            text = done.stdout if not done.returncode else done.stderr[-3000:]
+            return self.reply(500 if done.returncode else 200, text.encode(), 'text/plain; charset=utf-8')
         self.reply(404)
 
 
@@ -209,9 +226,8 @@ def start_qemu(iso):
 
 def snapshot(qmp):
     try:
-        qmp.screenshot(OUT / 'screen.jpg')
-        report['screen'] = blob_up((OUT / 'screen.jpg').read_bytes())
-        (OUT / 'screen.jpg').unlink()
+        qmp.screenshot(WORK / 'screen.jpg')
+        report['screen'] = blob_up((WORK / 'screen.jpg').read_bytes())
     except Exception as error:  # a picture is only a help to see where it is
         log(f'no screenshot: {error}')
 
@@ -235,7 +251,7 @@ def wait_for_windows(qemu, qmp):
         time.sleep(5)
 
 
-def carry_out(number, command):
+def carry_out(number, command, folder):
     kind, script, limit = command['type'], command.get('script', ''), int(command.get('timeout', 600))
     if kind in ('guest', 'admin'):
         job = {'id': f'{number}-{int(time.time())}', 'script': script, 'timeout': limit}
@@ -246,7 +262,7 @@ def carry_out(number, command):
     if kind == 'host':
         path = WORK / f'step-{number}.sh'
         path.write_text(script)
-        environment = {**os.environ, 'OUT': str(OUT), 'SHARE': str(SHARE), 'WORK': str(WORK), 'PATH': f'{HERE}:{os.environ["PATH"]}'}
+        environment = {**os.environ, 'OUT': str(folder), 'SHARE': str(SHARE), 'WORK': str(WORK), 'PATH': f'{HERE}:{os.environ["PATH"]}'}
         try:
             done = subprocess.run(['bash', str(path)], capture_output=True, text=True, timeout=limit, env=environment, cwd=SOURCE)
         except subprocess.TimeoutExpired as error:
@@ -260,40 +276,60 @@ def commands():
     return (json.loads(gh(f'repos/{REPO}/releases/{COMMANDS}')).get('body') or '').splitlines()
 
 
+def handle(number, command):
+    folder = GUEST if command['type'] in ('guest', 'admin') else OUT / number
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        ok, text = carry_out(number, command, folder)
+    except Exception as error:
+        ok, text = False, f'host error: {error!r}'
+    report['results'][number] = {'blob': pack(text, folder), 'ok': ok}
+    for old_number in sorted(report['results'])[:-40]:
+        del report['results'][old_number]
+    publish()
+    if folder != GUEST:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def command_loop(qemu, old):
+    """Runs beside everything else, so that the machine can be looked at while it installs."""
     done = set(old)
     last = time.time()
+    running = []
     while qemu.poll() is None:
-        for line in commands():
-            parts = line.split()
-            if len(parts) != 3 or parts[0] in done or parts[1] not in (VM, 'all'):
-                continue
-            number, _, sha = parts
-            done.add(number)
-            command = json.loads(base64.b64decode(json.loads(gh(f'repos/{REPO}/git/blobs/{sha}'))['content']))
-            if command['type'] == 'quit':
-                log('asked to stop')
-                publish()
-                return
-            log(f'step {number} ({command["type"]})')
-            try:
-                ok, text = carry_out(number, command)
-            except Exception as error:
-                ok, text = False, f'host error: {error!r}'
-            report['results'][number] = {'blob': pack(text), 'ok': ok}
-            for old_number in sorted(report['results'])[:-40]:
-                del report['results'][old_number]
-            publish()
+        try:
+            for line in commands():
+                parts = line.split()
+                if len(parts) != 3 or parts[0] in done or parts[1] not in (VM, 'all'):
+                    continue
+                number, _, sha = parts
+                done.add(number)
+                command = json.loads(base64.b64decode(json.loads(gh(f'repos/{REPO}/git/blobs/{sha}'))['content']))
+                if command['type'] == 'quit':
+                    log('asked to stop')
+                    publish()
+                    qemu.kill()
+                    return
+                log(f'step {number} ({command["type"]})')
+                thread = threading.Thread(target=handle, args=(number, command), daemon=True)
+                thread.start()
+                running.append(thread)
+                last = time.time()
+        except Exception as error:  # the channel had a hiccup; try again
+            log(f'channel: {error}')
+        running = [thread for thread in running if thread.is_alive()]
+        if running:
             last = time.time()
         if time.time() - last > IDLE:
             log('nothing asked for a long time; stopping')
             publish()
+            qemu.kill()
             return
-        time.sleep(12)
+        time.sleep(8)
 
 
 def main():
-    for folder in (WORK, SHARE, OUT):
+    for folder in (WORK, SHARE, OUT, GUEST, SAY):
         folder.mkdir(parents=True, exist_ok=True)
     old = {line.split()[0] for line in commands() if line.split()[1:2] and line.split()[1] in (VM, 'all')}
     log(f'starting; {len(old)} earlier steps ignored')
@@ -302,14 +338,17 @@ def main():
     prepare_audio()
     build_share()
     iso = download_windows()
+    log(subprocess.run(['df', '-h', '--output=target,avail', str(WORK), '/'], capture_output=True, text=True).stdout.replace('\n', '; '))
     qemu = start_qemu(iso)
     try:
         qmp = Qmp('qmp.sock', patience=60)
+        steps = threading.Thread(target=command_loop, args=(qemu, old))
+        steps.start()
         wait_for_windows(qemu, qmp)
         log('Windows is ready')
         snapshot(qmp)
         publish()
-        command_loop(qemu, old)
+        steps.join()
     except BaseException as error:
         log(f'failed: {error}')
         publish()

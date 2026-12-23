@@ -1,4 +1,4 @@
-# Temporary: a Windows 10 virtual machine to try the companion on. Removed after testing.
+# Temporary: a Windows 10 virtual machine to try the companion on. Removed after testing. (boot 2)
 name: companion on a Windows 10 machine
 on:
   push:
