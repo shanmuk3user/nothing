@@ -53,6 +53,9 @@ const windows = () => ps("Get-Process | Where-Object MainWindowTitle | ForEach-O
   console.log(`windows: ${windows()}`);
   await run('close_app', { name: 'paint' });
   await run('run_powershell', { command: 'Get-Date; Write-Error "a made-up error"' });
+  await run('run_powershell', { command: 'Get-Item C:\\no-such-folder-here' });
+  await run('run_powershell', { command: 'cmd /c "echo said on stderr 1>&2"' });
+  await run('run_powershell', { command: '$x = 6; "six times seven is $($x * 7)"' });
   fs.writeFileSync(path.join(host.folders.desktop, 'notes.txt'), 'bank');
   fs.mkdirSync(path.join(host.folders.desktop, 'Projects'), { recursive: true });
   await run('move_file', { from: 'notes.txt', to: 'Desktop\\Projects' });

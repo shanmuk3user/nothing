@@ -141,7 +141,7 @@ async function readFile(file) {
   }
 }
 
-const WRAPPER = `try { Invoke-Expression $env:COMPANION_COMMAND 2>&1 | Out-String -Width 160 }
+const WRAPPER = `try { & ([scriptblock]::Create($env:COMPANION_COMMAND)) 2>&1 | Out-String -Width 160 }
 catch { "Error: " + $_.Exception.Message }`;
 
 /** Stop a program and everything it started. */
