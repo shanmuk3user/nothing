@@ -2,7 +2,7 @@
 // start.bat must have been started with --remote-debugging-port=9222 (see the workflow).
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -374,6 +374,62 @@ log(`\nprocessor seconds, electron and llama-server, before and after that reply
 log(`memory: ${ps("(Get-Process electron,llama-server,whisper-server -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { '{0}={1:N0}MB' -f $_.Name, (($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB) }) -join ' '")}`);
 log(`voices: ${await $(() => speechSynthesis.getVoices().map((v) => v.name).join(', '))}`);
 screenshot('7-end');
+
+// ---------------------------------------------------------------- your own 3D model
+
+/** A copy of a VRM model in one colour, so that a screenshot shows which model is up. */
+function tinted(source, target, rgb) {
+  const data = readFileSync(source);
+  const length = data.readUInt32LE(12);
+  const model = JSON.parse(data.subarray(20, 20 + length).toString('utf8'));
+  for (const material of model.materials ?? []) {
+    material.pbrMetallicRoughness = { ...material.pbrMetallicRoughness, baseColorFactor: [...rgb, 1] };
+    const toon = material.extensions?.VRMC_materials_mtoon;
+    if (toon) toon.shadeColorFactor = rgb;
+  }
+  let json = Buffer.from(JSON.stringify(model), 'utf8');
+  json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, ' ')]);
+  const header = Buffer.from(data.subarray(0, 20));
+  header.writeUInt32LE(20 + json.length + data.length - 20 - length, 8);
+  header.writeUInt32LE(json.length, 12);
+  writeFileSync(target, Buffer.concat([header, json, data.subarray(20 + length)]));
+}
+
+const models = path.join(homedir(), 'MyModels');
+mkdirSync(models, { recursive: true });
+const sample = path.join(companion, 'runtime', 'sample.vrm');
+tinted(sample, path.join(models, 'green.vrm'), [0.2, 1, 0.2]);
+tinted(sample, path.join(models, 'red.vrm'), [1, 0.2, 0.2]);
+const saved = path.join(process.env.APPDATA, 'Companion', 'models', 'default.vrm');
+const inUse = (name) => existsSync(saved) && readFileSync(saved).equals(readFileSync(path.join(models, name)));
+await $(() => document.getElementById('close-panel').click());
+ps('Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue'); // it opened for the web searches
+await sleep(2000);
+try {
+  const icon = execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(companion, 'tests', 'explorer.ps1'), models, 'green.vrm'], { encoding: 'utf8' }).trim().split(' ').map(Number);
+  const onto = await onScreen('#view', 0.5, 0.45);
+  input('drag', ...icon, ...onto);
+  await sleep(8000);
+  screenshot('8-dropped');
+  check('a .vrm dragged from Explorer onto it becomes its model', inUse('green.vrm') && (await cardTitle()) === '', `dragged ${icon} -> ${onto}; card "${await cardTitle()}"`);
+} catch (error) {
+  screenshot('8-dropped');
+  check('a .vrm dragged from Explorer onto it becomes its model', false, error.message.replace(/\s+/g, ' ').slice(0, 300));
+}
+ps('(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }');
+
+await $(() => document.getElementById('open-chat').click());
+await sleep(1000);
+await $(() => document.getElementById('open-settings').click());
+await sleep(1000);
+await $(() => document.getElementById('model-all').click());
+await sleep(5000);
+const inFront = input('front');
+screenshot('9-file-dialog');
+ps(`$keys = New-Object -ComObject WScript.Shell; [void]$keys.AppActivate('Choose a 3D model (.vrm)'); Start-Sleep 1; $keys.SendKeys('${path.join(models, 'red.vrm')}{ENTER}')`);
+await sleep(8000);
+screenshot('10-chosen');
+check('"Change 3D model" opens a file dialog and loads the chosen file', inUse('red.vrm') && (await cardTitle()) === '', `in front: ${inFront}; card "${await cardTitle()}"`);
 log(`\n${checks.filter((c) => c.startsWith('PASS')).length}/${checks.length} checks passed`);
 log(`files on the desktop: ${readdirSync(desktop).join(', ')}`);
 await browser.disconnect();

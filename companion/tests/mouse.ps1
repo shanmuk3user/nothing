@@ -62,6 +62,8 @@ switch ($Action) {
   'drag' {
     Set-Pointer $X $Y; Start-Sleep -Milliseconds 900; Press-Button; Start-Sleep -Milliseconds 200
     foreach ($i in 1..10) { Set-Pointer ([int]($X + ($X2 - $X) * $i / 10)) ([int]($Y + ($Y2 - $Y) * $i / 10)); Start-Sleep -Milliseconds 80 }
+    # Rest there a moment before letting go, as a person does.
+    Start-Sleep -Milliseconds 600; Set-Pointer ($X2 + 2) $Y2; Start-Sleep -Milliseconds 200; Set-Pointer $X2 $Y2; Start-Sleep -Milliseconds 400
     Release-Button
   }
   'hotkey' {
