@@ -226,6 +226,8 @@ const siteFor = (name) => SITES[name.toLowerCase().replace(/^the\s+/, '').replac
 const CLOSE_APPS = `$name = $env:COMPANION_TARGET
 $keep = 'electron','llama-server','whisper-server','explorer','TextInputHost','ShellExperienceHost','SearchHost','StartMenuExperienceHost'
 $every = $name -match '^(all|everything)( (the )?(windows|apps|programs))?$'
+# "All" leaves command windows alone: closing one can kill whatever is running in it.
+if ($every) { $keep += 'WindowsTerminal','cmd','powershell','pwsh','conhost','OpenConsole' }
 $pattern = '*' + [WildcardPattern]::Escape($name) + '*'
 function Find-Windows {
   @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $keep -notcontains $_.ProcessName -and ($every -or $_.ProcessName -like $pattern -or $_.MainWindowTitle -like $pattern -or $_.Description -like $pattern) })
