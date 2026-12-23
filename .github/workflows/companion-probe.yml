@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [now]
+        variant: [sort]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -30,7 +30,7 @@ jobs:
           LD_LIBRARY_PATH=$(dirname "$server") "$server" -m /tmp/llm/model.gguf --no-mmproj --host 127.0.0.1 --port 8713 \
             -c 16384 -np 2 -t 3 --poll 0 --reasoning off --cache-ram 1024 > results/server-${{ matrix.variant }}.log 2>&1 &
           for i in $(seq 1 120); do curl -sf http://127.0.0.1:8713/health >/dev/null && break; sleep 2; done
-          node companion/tests/probe/probe.mjs ${{ matrix.variant }} results
+          node companion/tests/probe/${{ matrix.variant }}.mjs ${{ matrix.variant }} results
       - if: always()
         name: Hand the results back
         shell: pwsh

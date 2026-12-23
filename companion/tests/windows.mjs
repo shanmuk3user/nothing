@@ -349,6 +349,8 @@ const notes = await until(
 ).catch((error) => error.message);
 log(`\nmemory after ${((Date.now() - quiet) / 1000).toFixed(0)} s: ${JSON.stringify(notes, null, 1)}`);
 check('writes notes and a diary when idle', Array.isArray(notes?.notes) && notes.notes.length > 0);
+const chores = (notes?.notes ?? []).filter((note) => /folder|notepad|youtube|shopping|flights|resume|delet/i.test(note));
+check('notes are about them, not about what the PC was asked to do', Array.isArray(notes?.notes) && !chores.length, JSON.stringify(chores));
 let spokeUp = null;
 for (const end = Date.now() + 420000; !spokeUp && Date.now() < end; await sleep(500)) {
   spokeUp = await $(() => {
