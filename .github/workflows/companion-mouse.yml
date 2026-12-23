@@ -3,7 +3,7 @@ name: companion mouse
 on:
   push:
     branches: [arena/858d86f4-nothing]
-    paths: ['.github/workflows/companion-mouse.yml', 'companion/tests/probe/mouse-diag.mjs']
+    paths: ['.github/workflows/companion-mouse.yml', 'companion/tests/probe/mouse-diag.mjs', 'companion/tests/probe/tools-win.cjs']
 permissions:
   contents: write
 jobs:
@@ -15,6 +15,12 @@ jobs:
       COMPANION: ${{ github.workspace }}\companion
     steps:
       - uses: actions/checkout@v5
+      - name: PC actions
+        shell: powershell
+        timeout-minutes: 6
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          node companion\tests\probe\tools-win.cjs 2>&1 | Tee-Object results\tools.txt
       - name: Start the companion
         shell: powershell
         run: |
