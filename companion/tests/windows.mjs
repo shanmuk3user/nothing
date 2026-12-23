@@ -424,12 +424,23 @@ await $(() => document.getElementById('open-settings').click());
 await sleep(1000);
 await $(() => document.getElementById('model-all').click());
 await sleep(5000);
-const inFront = input('front');
 screenshot('9-file-dialog');
-ps(`$keys = New-Object -ComObject WScript.Shell; [void]$keys.AppActivate('Choose a 3D model (.vrm)'); Start-Sleep 1; $keys.SendKeys('${path.join(models, 'red.vrm')}{ENTER}')`);
-await sleep(8000);
-screenshot('10-chosen');
-check('"Change 3D model" opens a file dialog and loads the chosen file', inUse('red.vrm') && (await cardTitle()) === '', `in front: ${inFront}; card "${await cardTitle()}"`);
+const dialog = (...file) =>
+  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(companion, 'tests', 'dialog.ps1'), 'Choose a 3D model (.vrm)', ...file], { encoding: 'utf8' }).trim();
+try {
+  const [x, y, focus] = dialog().split(' ');
+  input('move', x, y); // the companion only takes the mouse where the mouse is
+  await sleep(1500);
+  const onTop = input('under', x, y);
+  check('the file dialog is not covered by the companion', onTop.includes('#32770'), `${focus}; at its Open button: ${onTop}`);
+  dialog(path.join(models, 'red.vrm'));
+  await sleep(8000);
+  screenshot('10-chosen');
+  check('"Change 3D model" loads the chosen file', inUse('red.vrm') && (await cardTitle()) === '', `card "${await cardTitle()}"`);
+} catch (error) {
+  screenshot('10-chosen');
+  check('"Change 3D model" loads the chosen file', false, error.message.replace(/\s+/g, ' ').slice(0, 300));
+}
 log(`\n${checks.filter((c) => c.startsWith('PASS')).length}/${checks.length} checks passed`);
 log(`files on the desktop: ${readdirSync(desktop).join(', ')}`);
 await browser.disconnect();

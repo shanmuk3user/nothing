@@ -474,7 +474,8 @@ function connect() {
   ipcMain.on('stop-tools', stopTools);
   ipcMain.handle('transcribe', (_event, wav) => transcribe(wav));
   ipcMain.handle('choose-model', async (_event, character) => {
-    const choice = await dialog.showOpenDialog({
+    // Owned by its window, or the dialog opens underneath it and the chat can cover the buttons.
+    const choice = await dialog.showOpenDialog(win, {
       title: 'Choose a 3D model (.vrm)',
       filters: [{ name: 'VRM models', extensions: ['vrm'] }],
       properties: ['openFile'],
