@@ -243,11 +243,18 @@ async function runTool(call, mine) {
   const title = await desktop.describe(name, args);
   mine.titles.set(call.id, title);
   if (mine.line && !mine.line.textContent) mine.line.remove();
-  addLine('action', title);
+  const action = addLine('action', title);
   mine.line = null; // what it says next goes below the action
   mine.text = '';
   showBubble(`${title}…`, 'status');
-  return desktop.tool(name, args);
+  const result = await desktop.tool(name, args);
+  // Say so here when it failed, whatever the model says next.
+  if (/^Error:/.test(result)) {
+    const failed = `${title}. That did not work: ${result.slice(6).split('\n')[0].trim()}`;
+    action.textContent = failed;
+    mine.titles.set(call.id, failed);
+  }
+  return result;
 }
 
 async function send(text) {

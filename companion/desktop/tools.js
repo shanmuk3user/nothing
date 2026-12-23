@@ -18,7 +18,7 @@ const TOOLS = [
   tool('close_app', 'Close a program that is open on their PC. It can still ask them about unsaved work.', {
     name: text('The program, for example "notepad" or "chrome", or "all"'),
   }, ['name']),
-  tool('system_info', 'Look up their PC: battery, free disk space, memory and the programs that are open.', {}, []),
+  tool('system_info', 'Look up battery, free disk space, memory and open programs. Not for files, downloads or music.', {}, []),
   tool('list_folder', 'List the files and folders inside a folder.', {
     path: text('Folder, for example "Desktop" or "C:\\Users"'),
   }, ['path']),

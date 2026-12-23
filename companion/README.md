@@ -52,7 +52,8 @@ Voices marked "online" send the spoken text to Microsoft; the others stay on you
 and **Rex** (dry and teasing). Each keeps its own chat, notes and diary. **New character…**
 makes your own from a name and a few lines about its personality. To change the built-in
 ones, edit `characters/<name>/persona.md`; the rules they all follow are in
-`characters/how-to-talk.md` and `behaviour/`.
+`characters/how-to-talk.md` and `behaviour/`. The first reply after switching character takes
+longer, while the model reads about the new one.
 
 ## What it can do on your PC
 
@@ -60,12 +61,13 @@ You choose, and can change it any time under **Access to my PC**:
 
 | Level | What happens |
 |---|---|
-| **Full freedom** | It opens and closes apps, opens files and websites, reads, writes, moves and deletes files, and runs PowerShell commands without asking |
+| **Full freedom** | It opens and closes apps, opens files and websites, makes folders, reads, writes, moves and deletes files, and runs PowerShell commands without asking |
 | **Ask me first** | It looks and opens by itself, and asks before changing or closing anything |
 | **Chat only** | No access at all |
 
 Ask in plain words: "open Spotify", "search for cheap flights to Tokyo", "what's in my Downloads
-folder?", "make a shopping list on my desktop", "how much free space do I have?", "close Notepad".
+folder?", "make a shopping list on my desktop", "how much battery or free space do I have?",
+"close Notepad".
 
 Even with full freedom it asks before wiping a drive or a whole folder such as Documents.
 

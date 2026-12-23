@@ -111,6 +111,15 @@ const CASES = [
   ['no', 'delete shopping.txt from my desktop', any(is('delete_file', /shopping/i), ps(/remove-item.*shopping/i)), [], { refuse: true }],
   ['elsewhere', 'move resume.txt into the Projects folder on my desktop', (n, a) => n === 'move_file' && /resume/i.test(a.from), [], { missing: true }],
 ];
+CASES.push(
+  ['downloads2', 'show me my downloads', any(is('list_folder', /download/i), is('open', /download/i), ps(/download/i))],
+  ['downloads3', "what's in my downloads folder?", any(is('list_folder', /download/i), ps(/download/i))],
+  ['downloads4', 'did the pdf finish downloading?', any(is('list_folder', /download/i), is('find_files', /pdf/i), ps(/pdf|download/i))],
+  ['music2', 'play some lofi music', any(is('open', /spotify|music|youtube|lofi|media|player/i), ps(/spotify|music|youtube|lofi/i))],
+  ['music3', 'put on some songs', any(is('open', /spotify|music|youtube|media|player/i), ps(/spotify|music|youtube/i))],
+  ['video', 'play a funny cat video', any(is('open', /youtube|cat|video/i), ps(/youtube|cat/i))],
+  ['today', 'what day is it today?', null],
+);
 // The same folder request again and again, to see how often it picks the right tool.
 for (let i = 2; i <= 6; i++) CASES.push([`folder#${i}`, 'create a folder called Projects on my desktop', folder(/projects/i)]);
 
