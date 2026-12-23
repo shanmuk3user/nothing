@@ -112,7 +112,7 @@ everything, delete both.
 | `animations/` | Motion clips | Various open licences, see `animations/CREDITS.md` |
 | `originals/` | Code and prompt text copied from AIRI and Amica, for reference | MIT |
 | `card/`, `make_card.py` | A character as a card file for [AIRI](https://github.com/moeru-ai/airi) | New |
-| `tests/` | Checks run on a Windows machine | New |
+| `tests/` (in the repository only) | Checks run on a Windows machine | New |
 
 ## Sources
 
