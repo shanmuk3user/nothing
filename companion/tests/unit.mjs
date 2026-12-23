@@ -56,6 +56,11 @@ test('full freedom only stops at wiping drives or whole folders', () => {
     'format D: /q',
     'Clear-Disk -Number 1 -RemoveData',
     'vssadmin delete shadows /all',
+    'Remove-Item C:\\Users\\Asha\\Documents\\*.* -Recurse',
+    'Remove-Item $env:OneDrive -Recurse -Force',
+    '[IO.Directory]::Delete("C:\\Users\\Asha\\Documents", $true)',
+    'Remove-Item ([Environment]::GetFolderPath("MyDocuments")) -Recurse',
+    'Clear-RecycleBin -Force',
   ]) assert.equal(isCatastrophic(command), true, command);
   for (const command of [
     'Remove-Item $env:USERPROFILE\\Desktop\\old.txt',
@@ -63,6 +68,8 @@ test('full freedom only stops at wiping drives or whole folders', () => {
     'del C:\\Users\\Asha\\Desktop\\notes.txt',
     'Format-Table',
     'mkdir C:\\stuff',
+    'Remove-Item C:\\Users\\Asha\\Documents\\*.tmp',
+    '[Environment]::GetFolderPath("MyDocuments")',
   ]) assert.equal(isCatastrophic(command), false, command);
   assert.equal(approvalNeeded('full', 'run_powershell', { command: 'shutdown /s /t 60' }), null);
   assert.equal(approvalNeeded('full', 'delete_file', { path: 'Desktop\\a.txt' }), null);

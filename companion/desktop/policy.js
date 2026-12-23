@@ -34,8 +34,8 @@ function isReadOnly(command) {
   });
 }
 
-const HOME = String.raw`(?:\$home|\$env:userprofile|%userprofile%|~)`;
-const END = String.raw`[\\/]?\*?(?=$|["'\s;|,)])`; // the folder itself or everything in it
+const HOME = String.raw`(?:\$home|\$env:userprofile|\$env:onedrive|%userprofile%|~)`;
+const END = String.raw`[\\/]?(\*+(\.\*+)?)?(?=$|["'\s;|,)])`; // the folder itself or everything in it
 const BIG_FOLDERS = [
   new RegExp(String.raw`(^|[\s"'=(])[a-z]:${END}`), // a drive: C:\ or D:\*
   new RegExp(String.raw`(^|[\s"'=(])${HOME}${END}`),
@@ -53,10 +53,11 @@ function isBigFolder(path) {
 /** Commands that could destroy a lot at once. */
 function isCatastrophic(command) {
   const text = String(command).toLowerCase();
-  if (/\b(format-volume|clear-disk|remove-partition|initialize-disk|reset-physicaldisk|diskpart|bcdedit)\b/.test(text)) return true;
+  if (/\b(format-volume|clear-disk|remove-partition|initialize-disk|reset-physicaldisk|diskpart|bcdedit|clear-recyclebin)\b/.test(text)) return true;
   if (/(^|[;|&\s])format(\.com)?\s+[a-z]:/.test(text)) return true;
   if (/\bcipher\b[^;|]*\/w/.test(text) || /\bvssadmin\b[^;|]*\bdelete\b/.test(text)) return true;
-  const deletes = /(^|[;|&({\s])(remove-item|ri|rm|rmdir|rd|del|erase)(?=\s|$)/.test(text) || /\brobocopy\b[^;|]*\/mir\b/.test(text) || /\.delete\(/.test(text);
+  const deletes = /(^|[;|&({\s])(remove-item|ri|rm|rmdir|rd|del|erase)(?=\s|$)/.test(text) || /\brobocopy\b[^;|]*\/mir\b/.test(text) || /(\.|::)delete\(/.test(text);
+  if (deletes && /\bgetfolderpath\(/.test(text)) return true; // the folder is only known once it runs
   return deletes && isBigFolder(text.replace(/\s-(recurse|force|confirm:\$false|erroraction\s+\w+)\b/g, ''));
 }
 
