@@ -179,16 +179,35 @@ async function ask(messages, { slot, maxTokens, temperature = 0.9, signal, onTex
 // first sorts the message, and a request for the PC must then be answered with a tool call.
 const SORT = `You sort messages sent to an assistant that lives on the person's Windows PC. It can open apps, files and websites, manage files and run commands.
 Answer "yes" if the new message asks it to do something on the PC now (open, close, play, search the web, lock, make, move, change or delete something), or to look up something on the PC such as files, downloads, programs, battery, disk space, memory, settings or system information.
-Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.
-Examples: "open spotify" yes. "play some music" yes. "put on a funny video" yes. "what programs are open?" yes. "search for cheap flights" yes. "what did I download today" yes. "how much battery do I have" yes. "yes do it" after it offered to delete a file: yes. "what can you do on my computer?" no. "go for a walk" no. "I should open up to my friend" no. "tell me a story" no. "did you delete it?" no. "I deleted my essay by accident" no.`;
+Answer "no" for everything else: chat, feelings, stories, general knowledge, the time, questions about the assistant or what it can do, asking it to walk or dance, questions about something already done, and things the person did or will do themselves.`;
+
+const question = (last, text) => `The assistant just said: "${last}"\nNew message: "${text}"`;
+
+// Shown as earlier turns, with their answers: a small model follows those far better than examples
+// written into the instructions above. [what was said before, the new message, the answer]
+const SORTED = [
+  ['', 'open spotify', 'yes'],
+  ['', 'how do I make pasta?', 'no'],
+  ['', 'what programs are open?', 'yes'],
+  ['', "I'm so tired today", 'no'],
+  ['', 'write a note that says buy milk', 'yes'],
+  ['', 'what can you do on my computer?', 'no'],
+  ['', 'where did I save my essay?', 'yes'],
+  ['', 'did you close it?', 'no'],
+  ['', 'look up cheap trains to Delhi', 'yes'],
+  ['', 'tell me a story', 'no'],
+  ['', 'is my internet working?', 'yes'],
+  ['Do you want me to delete it?', 'yes do it', 'yes'],
+  ['Want to hear a joke?', 'sure', 'no'],
+].flatMap(([last, text, answer]) => [
+  { role: 'user', content: question(last, text) },
+  { role: 'assistant', content: answer },
+]);
 
 /** Whether a message asks for something to be done or looked up on the PC. `last` is what was said before it. */
 export async function needsPc(last, text, { signal } = {}) {
   const { text: answer } = await ask(
-    [
-      { role: 'system', content: SORT },
-      { role: 'user', content: `The assistant just said: "${plainText(last ?? '').slice(-300)}"\nNew message: "${text.slice(0, 1000)}"` },
-    ],
+    [{ role: 'system', content: SORT }, ...SORTED, { role: 'user', content: question(plainText(last ?? '').slice(-300), text.slice(0, 1000)) }],
     { slot: SIDE_SLOT, maxTokens: 3, temperature: 0, grammar: 'root ::= "yes" | "no"', signal },
   );
   return answer.trim().toLowerCase() === 'yes';

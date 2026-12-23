@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [sort]
+        variant: [sort, probe]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

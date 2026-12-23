@@ -5,42 +5,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const results = process.argv[3] ?? 'results';
-const source = readFileSync(path.join(root, 'app/brain.js'), 'utf8');
-const now = source.match(/const SORT = `([\s\S]*?)`;/)[1];
-const noAsk = now.replace('"what can you do on my computer?" no. ', '');
-
-const shots = [
-  ['', 'open spotify', 'yes'],
-  ['', 'how do I make pasta?', 'no'],
-  ['', 'what programs are open?', 'yes'],
-  ['', "I'm so tired today", 'no'],
-  ['', 'write a note that says buy milk', 'yes'],
-  ['', 'what can you do on my computer?', 'no'],
-  ['', 'where did I save my essay?', 'yes'],
-  ['', 'did you close it?', 'no'],
-  ['', 'look up cheap trains to Delhi', 'yes'],
-  ['', 'tell me a story', 'no'],
-  ['Do you want me to delete it?', 'yes do it', 'yes'],
-  ['Want to hear a joke?', 'sure', 'no'],
-];
-const ask = (last, text) => `The assistant just said: "${last.slice(-300)}"\nNew message: "${text}"`;
-
-const short = `You sort messages sent to an assistant on the person's Windows PC. Answer "yes" if the new message wants something done or checked on the PC: opening or closing apps and websites, searching the web, playing music or video, files and folders, settings, or the PC's battery, disk, memory or programs. Answer "no" if words alone can answer it: chat, feelings, stories, facts, the time, questions about the assistant or about what was already done, and walking or dancing.`;
-
-const header = now.split('\nExamples:')[0];
-const turns = (list) => list.flatMap(([last, text, answer]) => [{ role: 'user', content: ask(last, text) }, { role: 'assistant', content: answer }]);
-const more = [
-  ...shots,
-  ['', "what's my screen resolution?", 'yes'],
-  ['', 'write me a poem about rain', 'no'],
-  ['', 'is my internet working?', 'yes'],
-  ['', "I'm going to open up to him tonight", 'no'],
-];
-const VARIANTS = {
-  now: [{ role: 'system', content: now }],
-  shots: [{ role: 'system', content: header }, ...turns(shots)],
-  more: [{ role: 'system', content: header }, ...turns(more)],
-};
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) =>
+  /^https?:/.test(url) ? realFetch(url, options) : new Response(readFileSync(path.join(root, url), 'utf8'));
+const brain = await import('../../app/brain.js');
 
 const YES = [
   'open notepad', 'can you open youtube for me', 'open spotify', 'open my downloads folder', 'show me my downloads', "what's in my downloads folder?",
@@ -99,35 +67,19 @@ const FRESH = [
 ];
 const cases = [...YES.map((t) => ['[happy] Hey! Good to see you. What are you up to?', t, 'yes']), ...NO.map((t) => ['[happy] Hey! Good to see you. What are you up to?', t, 'no']), ...CONTEXT];
 
-async function answer(prompt, last, text) {
-  const response = await fetch('http://127.0.0.1:8713/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messages: [...prompt, { role: 'user', content: ask(last.replace(/\[[a-z]+\]/g, '').trim(), text) }],
-      grammar: 'root ::= "yes" | "no"', max_tokens: 3, temperature: 0, id_slot: 1, cache_prompt: true,
-      chat_template_kwargs: { enable_thinking: false },
-    }),
-  });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-  return (await response.json()).choices[0].message.content.trim();
-}
-
 const lines = [];
-for (const [name, prompt] of Object.entries(VARIANTS)) {
-  const started = Date.now();
-  const wrong = [];
-  const score = [];
-  for (const [set, list] of [['old', cases], ['fresh', FRESH]]) {
-    let right = 0;
-    for (const [last, text, expected] of list) {
-      const said = await answer(prompt, last, text);
-      if (said === expected) right++;
-      else wrong.push(`${expected === 'yes' ? 'MISSED' : 'EXTRA'} ${text}`);
-    }
-    score.push(`${set} ${right}/${list.length}`);
+const started = Date.now();
+const wrong = [];
+const score = [];
+for (const [set, list] of [['old', cases], ['fresh', FRESH]]) {
+  let right = 0;
+  for (const [last, text, expected] of list) {
+    const said = (await brain.needsPc(last, text)) ? 'yes' : 'no';
+    if (said === expected) right++;
+    else wrong.push(`${expected === 'yes' ? 'MISSED' : 'EXTRA'} ${text}`);
   }
-  lines.push(`${name}: ${score.join(', ')}, ${((Date.now() - started) / (cases.length + FRESH.length) / 1000).toFixed(2)} s each`, ...wrong.map((w) => `    ${w}`));
-  console.log(lines.slice(-wrong.length - 1).join('\n'));
-  writeFileSync(`${results}/sort.txt`, lines.join('\n'));
+  score.push(`${set} ${right}/${list.length}`);
 }
+lines.push(`app: ${score.join(', ')}, ${((Date.now() - started) / (cases.length + FRESH.length) / 1000).toFixed(2)} s each`, ...wrong.map((w) => `    ${w}`));
+console.log(lines.join('\n'));
+writeFileSync(`${results}/sort.txt`, lines.join('\n'));
