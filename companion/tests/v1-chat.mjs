@@ -21,13 +21,14 @@ page.on('console', (message) => log(`console.${message.type()}: ${message.text()
 page.on('pageerror', (error) => log(`pageerror: ${error.message}`));
 
 const opened = Date.now();
+const warm = page.waitForResponse((response) => response.url().endsWith('v1/chat/completions'), { timeout: 900000 });
 await page.goto('http://127.0.0.1:8713/');
-await page.waitForFunction(() => document.querySelector('#status').textContent === '' && document.querySelector('[data-name]').textContent !== 'Companion', { timeout: 900000, polling: 500 });
+await (await warm).text();
+await page.waitForFunction(() => document.querySelector('#status').textContent === '', { timeout: 900000, polling: 250 });
 log(`warm-up took ${((Date.now() - opened) / 1000).toFixed(1)} s`);
 log(`model loaded in page: ${await page.evaluate(() => document.querySelector('#empty').hidden)}`);
 log(`voices: ${await page.evaluate(() => speechSynthesis.getVoices().map((v) => `${v.name}${v.localService ? '' : ' (online)'}`).join(', '))}`);
 
-const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('companion.v1'))?.history ?? []);
 const messages = [
   "hi! I'm Arjun and I have a maths exam on friday",
   'what should I do tonight?',
@@ -35,19 +36,24 @@ const messages = [
   'tell me a tiny story about a robot and a mango',
   'wait, what day did I say my exam is?',
   'can you see my screen right now?',
+  'my sister Priya is visiting on sunday, she loves mangoes',
   'ok bye, going to sleep',
 ];
+// The reply is finished once it is saved right after our message.
+const replyTo = (text) => {
+  const history = JSON.parse(localStorage.getItem('companion.v1'))?.history ?? [];
+  const at = history.findLastIndex((m) => m.role === 'user' && m.shown === text);
+  return at >= 0 && history[at + 1]?.role === 'assistant' ? history[at + 1].content : null;
+};
 for (const [index, text] of messages.entries()) {
-  const before = (await history()).length;
-  const started = Date.now();
   await page.type('#input', text);
+  const started = Date.now();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelector('#log li:last-child')?.className === 'assistant', { timeout: 600000, polling: 100 });
+  await page.waitForFunction(() => document.querySelector('#log li:last-child.assistant')?.textContent.length > 0, { timeout: 600000, polling: 100 });
   const first = (Date.now() - started) / 1000;
-  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('companion.v1')).history.length >= n, { timeout: 600000, polling: 250 }, before + 2);
+  const reply = await (await page.waitForFunction(replyTo, { timeout: 600000, polling: 200 }, text)).jsonValue();
   const whole = (Date.now() - started) / 1000;
-  const reply = (await history()).at(-1);
-  log(`\nTHEM: ${text}\nNOVA [first ${first.toFixed(1)} s, all ${whole.toFixed(1)} s]: ${reply.content}`);
+  log(`\nTHEM: ${text}\nNOVA [first ${first.toFixed(1)} s, all ${whole.toFixed(1)} s]: ${reply}`);
   if (index === 1) await page.screenshot({ path: `${process.env.RESULTS}/page.jpg`, type: 'jpeg', quality: 75 });
 }
 
