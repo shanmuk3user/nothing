@@ -32,7 +32,12 @@ const windows = () => ps("Get-Process | Where-Object MainWindowTitle | ForEach-O
   await sleep(3000);
   ps('Start-Process explorer.exe "$env:USERPROFILE\\Downloads"');
   await sleep(4000);
+  const folderWindows = () => ps('@((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.LocationName }) -join ", "');
+  console.log(`folder windows: ${folderWindows()}`);
   await run('close_app', { name: 'downloads' });
+  await sleep(1000);
+  console.log(`folder windows after: ${folderWindows()}`);
+  await run('close_app', { name: 'it' });
   console.log(`windows: ${windows()}`);
   await run('close_app', { name: 'all' }); // must spare the command windows, the runner's among them
   console.log(`windows: ${windows()}`);
@@ -43,6 +48,11 @@ const windows = () => ps("Get-Process | Where-Object MainWindowTitle | ForEach-O
   await run('close_app', { name: 'calculator' });
   await run('open', { target: 'youtube' });
   await run('open', { target: 'no-such-thing-at-all' });
+  await run('open', { target: 'paint' });
+  await sleep(3000);
+  console.log(`windows: ${windows()}`);
+  await run('close_app', { name: 'paint' });
+  await run('run_powershell', { command: 'Get-Date; Write-Error "a made-up error"' });
   fs.writeFileSync(path.join(host.folders.desktop, 'notes.txt'), 'bank');
   fs.mkdirSync(path.join(host.folders.desktop, 'Projects'), { recursive: true });
   await run('move_file', { from: 'notes.txt', to: 'Desktop\\Projects' });

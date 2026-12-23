@@ -141,10 +141,7 @@ async function readFile(file) {
   }
 }
 
-// Output comes back as UTF-8; progress bars would only clutter it.
-const WRAPPER = `$ProgressPreference = 'SilentlyContinue'
-try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
-try { Invoke-Expression $env:COMPANION_COMMAND 2>&1 | Out-String -Width 160 }
+const WRAPPER = `try { Invoke-Expression $env:COMPANION_COMMAND 2>&1 | Out-String -Width 160 }
 catch { "Error: " + $_.Exception.Message }`;
 
 /** Stop a program and everything it started. */
@@ -153,20 +150,28 @@ function killTree(child) {
   else child.kill('SIGKILL');
 }
 
+// Before every script: output in UTF-8, and no progress bars mixed into it.
+const PREAMBLE = `$ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+`;
+
 function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(PREAMBLE + command, 'utf16le').toString('base64')],
       { env: { ...process.env, ...env }, cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    // Kept apart: PowerShell can write XML records to stderr, which must not swallow the real output.
     let output = '';
+    let errors = '';
     let note = '';
-    const collect = (chunk) => {
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
       if (output.length < 100000) output += chunk;
-    };
-    child.stdout.setEncoding('utf8').on('data', collect);
-    child.stderr.setEncoding('utf8').on('data', collect);
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      if (errors.length < 20000) errors += chunk;
+    });
     const timer = setTimeout(() => {
       note = `(stopped after ${timeout / 1000} s)`;
       killTree(child);
@@ -179,8 +184,7 @@ function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
     const done = (code) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      // Drop PowerShell's XML form of progress and error records.
-      const clean = output.replace(/#< CLIXML[\s\S]*?(<\/Objs>|$)/g, '').trim();
+      const clean = [output, errors.replace(/#< CLIXML[\s\S]*?(<\/Objs>|$)/g, '')].map((part) => part.trim()).filter(Boolean).join('\n');
       const body = clean.length > 2800 ? `${clean.slice(0, 2000)}\n…\n${clean.slice(-700)}` : clean;
       resolve([body || '(no output)', note, code ? `(exit code ${code})` : ''].filter(Boolean).join('\n'));
     };
@@ -193,11 +197,12 @@ function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
 }
 
 // An installed app by name, from the Start menu; otherwise whatever Windows can find.
+// Part of a name only counts from the start of a word: "chrome" finds Google Chrome, "it" finds nothing odd.
 const OPEN_APP = `$name = $env:COMPANION_TARGET
-$pattern = '*' + [WildcardPattern]::Escape($name) + '*'
+$start = [WildcardPattern]::Escape($name) + '*'
 $apps = @(Get-StartApps)
 $app = $apps | Where-Object { $_.Name -ieq $name } | Select-Object -First 1
-if (-not $app) { $app = $apps | Where-Object { $_.Name -ilike $pattern } | Sort-Object { $_.Name.Length } | Select-Object -First 1 }
+if (-not $app -and $name.Length -ge 3) { $app = $apps | Where-Object { $_.Name -ilike $start -or $_.Name -ilike "* $start" } | Sort-Object { $_.Name.Length } | Select-Object -First 1 }
 if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID); "Opened $($app.Name)." }
 else { try { Start-Process $name -ErrorAction Stop; "Opened $name." } catch { "Error: no app, file or website called $name was found." } }`;
 
@@ -228,9 +233,15 @@ $keep = 'electron','llama-server','whisper-server','explorer','TextInputHost','S
 $every = $name -match '^(all|everything)( (the )?(windows|apps|programs))?$'
 # "All" leaves command windows alone: closing one can kill whatever is running in it.
 if ($every) { $keep += 'WindowsTerminal','cmd','powershell','pwsh','conhost','OpenConsole' }
-$pattern = '*' + [WildcardPattern]::Escape($name) + '*'
+# The program's own name, or else a word in its window title or description.
+$word = '(^|[^a-z0-9])' + [regex]::Escape($name)
+function Test-Named($process) {
+  if ($every -or $process.ProcessName -ieq $name) { return $true }
+  if ($name.Length -lt 3) { return $false }
+  $process.ProcessName -imatch $word -or $process.MainWindowTitle -imatch $word -or $process.Description -imatch $word
+}
 function Find-Windows {
-  @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $keep -notcontains $_.ProcessName -and ($every -or $_.ProcessName -like $pattern -or $_.MainWindowTitle -like $pattern -or $_.Description -like $pattern) })
+  @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $keep -notcontains $_.ProcessName -and (Test-Named $_) })
 }
 # Folder windows belong to Windows Explorer, so they are closed one by one.
 $shell = New-Object -ComObject Shell.Application
