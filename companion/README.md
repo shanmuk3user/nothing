@@ -74,9 +74,10 @@ Even with full freedom it asks before wiping a drive or a whole folder such as D
 **Please know the risks before choosing full freedom.** This is a small AI model. It can
 misunderstand you, pick the wrong file or write a wrong command. Text inside a file or web
 page it reads can also push it into doing something you did not ask for. It runs with your
-user account, so it can do what you can do. Files removed with its delete tool go to the
-Recycle Bin; files removed by a PowerShell command do not. Every action is written to
-`%APPDATA%\Companion\actions.log`. Keep backups of anything you care about.
+user account, so it can do what you can do. A file it deletes, or writes over, with its own
+file tools goes to the Recycle Bin first; one that a PowerShell command deletes or changes does
+not. Every action is written to `%APPDATA%\Companion\actions.log`. Keep backups of anything
+you care about.
 
 ## When you are quiet
 

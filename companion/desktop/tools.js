@@ -359,9 +359,17 @@ async function runTool(name, args, host, { signal } = {}) {
         const file = resolvePath(args.path, folders);
         await fs.mkdir(path.dirname(file), { recursive: true });
         const content = String(args.content ?? '');
+        let kept = '';
         if (args.append === true || args.append === 'true') await fs.appendFile(file, content);
-        else await fs.writeFile(file, content);
-        return `Saved ${content.length} characters to ${file}.`;
+        else {
+          // A model that means to add a line may write over the whole file, so what was there is kept.
+          if ((await fs.stat(file).catch(() => null))?.isFile()) {
+            await host.trashItem(file);
+            kept = ' The old version is in the Recycle Bin.';
+          }
+          await fs.writeFile(file, content);
+        }
+        return `Saved ${content.length} characters to ${file}.${kept}`;
       }
       case 'move_file': {
         if (!args.from || !args.to) return 'Error: say what to move and where to.';

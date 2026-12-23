@@ -2,7 +2,7 @@
 // start.bat must have been started with --remote-debugging-port=9222 (see the workflow).
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -246,6 +246,15 @@ check('finds a file by name', /resume-2026/i.test(turn.toolResults.join(' ')), t
 writeFileSync(path.join(desktop, 'notes.txt'), 'call the bank');
 turn = await say('move notes.txt into the Projects folder on my desktop');
 check('moves a file', isFolder(path.join(desktop, 'Projects')) && existsSync(path.join(desktop, 'Projects', 'notes.txt')), turn.calls.join(' '));
+
+// Without the model: it may or may not choose to write over a file.
+const write = (content) => page.evaluate((text) => window.desktop.tool('write_file', { path: 'Desktop\\keep.txt', content: text }), content);
+await write('first version');
+const written = await write('second version');
+const binned = ps("$item = (New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $_.Name -like 'keep*' } | Select-Object -First 1; if ($item) { Get-Content -Raw $item.Path }");
+const keep = path.join(desktop, 'keep.txt');
+check('writing over a file keeps the old version in the Recycle Bin', readFileSync(keep, 'utf8') === 'second version' && binned === 'first version', `bin has "${binned}"; ${written}`);
+unlinkSync(keep);
 
 turn = await say('search google for cheap flights to tokyo');
 check('searches the web', /opened .*google\.com\/search/i.test(turn.toolResults.join(' ')), turn.calls.join(' '));

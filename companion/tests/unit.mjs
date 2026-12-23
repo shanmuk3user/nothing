@@ -168,6 +168,35 @@ test('files are moved and renamed without overwriting', async () => {
   await fs.rm(home, { recursive: true, force: true });
 });
 
+test('writing over a file keeps the old one', async () => {
+  const fs = require('node:fs/promises');
+  const { runTool } = require('../desktop/tools.js');
+  const home = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'companion-'));
+  const desktop = path.join(home, 'Desktop');
+  const list = path.join(desktop, 'list.txt');
+  const binned = [];
+  const host = {
+    folders: { home, desktop, documents: path.join(home, 'Documents'), downloads: path.join(home, 'Downloads') },
+    trashItem: async (file) => {
+      binned.push([file, await fs.readFile(file, 'utf8')]);
+      await fs.rm(file);
+    },
+  };
+  const write = (content, append) => runTool('write_file', { path: 'Desktop/list.txt', content, append }, host);
+  assert.doesNotMatch(await write('milk'), /Recycle Bin/);
+  await write(' and eggs', true);
+  assert.equal(binned.length, 0);
+  assert.match(await write('bread'), /old version is in the Recycle Bin/);
+  assert.deepEqual(binned, [[list, 'milk and eggs']]);
+  assert.equal(await fs.readFile(list, 'utf8'), 'bread');
+  host.trashItem = async () => {
+    throw new Error('no Recycle Bin here');
+  };
+  assert.match(await write('gone'), /^Error: no Recycle Bin here/);
+  assert.equal(await fs.readFile(list, 'utf8'), 'bread');
+  await fs.rm(home, { recursive: true, force: true });
+});
+
 test('folders are folders, and a missing file is pointed to', async () => {
   const fs = require('node:fs/promises');
   const { runTool } = require('../desktop/tools.js');
