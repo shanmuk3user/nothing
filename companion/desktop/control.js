@@ -399,6 +399,9 @@ $visibleText = $visible -join ' | '
 if ($visibleText) {
   if ($visibleText.Length -gt 1000) { $visibleText = $visibleText.Substring(0, 1000) + ' ...' }
   "Visible text: $visibleText"
+  # A small chat model can overlook a labelled field after an earlier wrong answer. Put the
+  # same text in a plain sentence too, so the answer follows the observation, not the old reply.
+  "The visible text in this window is \"$visibleText\"."
 }
 $lines
 `;
