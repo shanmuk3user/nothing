@@ -13,12 +13,16 @@ set "MODEL=gemma-4-E2B_q4_0-it.gguf"
 if not exist runtime\models mkdir runtime\models
 
 rem The model programs need Microsoft's Visual C++ runtime, which most PCs have.
-if exist "%SystemRoot%\System32\vcruntime140_1.dll" if exist "%SystemRoot%\System32\msvcp140.dll" goto runner
+if exist "%SystemRoot%\System32\vcruntime140.dll" if exist "%SystemRoot%\System32\vcruntime140_1.dll" if exist "%SystemRoot%\System32\msvcp140.dll" goto runner
 echo Windows needs the Microsoft Visual C++ runtime. Downloading it...
 call :fetch "https://aka.ms/vs/17/release/vc_redist.x64.exe" runtime\vc_redist.x64.exe
 if errorlevel 1 goto failed
 echo Windows will ask for permission to install it. Choose Yes.
 runtime\vc_redist.x64.exe /install /passive /norestart
+if errorlevel 1 goto runtime_failed
+if not exist "%SystemRoot%\System32\vcruntime140.dll" goto runtime_failed
+if not exist "%SystemRoot%\System32\vcruntime140_1.dll" goto runtime_failed
+if not exist "%SystemRoot%\System32\msvcp140.dll" goto runtime_failed
 
 :runner
 if exist runtime\llama-%LLAMA%\llama-server.exe goto speech_runner
@@ -85,6 +89,13 @@ set ELECTRON_NO_ATTACH_CONSOLE=1
 start "" runtime\electron-%ELECTRON%\electron.exe %* "%~dp0."
 timeout /t 8 /nobreak >nul
 exit /b 0
+
+:runtime_failed
+echo.
+echo Windows could not install the Microsoft Visual C++ runtime.
+echo Run start.bat again and choose Yes when Windows asks.
+pause
+exit /b 1
 
 :failed
 echo.
