@@ -20,10 +20,10 @@ const TOOLS = [
     name: text('The program, for example "notepad" or "chrome", or "all"'),
   }, ['name']),
   tool('system_info', 'Look up battery, free disk space, memory and open programs. Not for files, downloads or music.', {}, []),
-  tool('list_folder', 'List the files and folders inside a folder.', {
+  tool('list_folder', 'List a folder you already know. Do not use this to locate a named file.', {
     path: text('Folder, for example "Desktop" or "C:\\Users"'),
   }, ['path']),
-  tool('find_files', 'Search for files by part of their name.', {
+  tool('find_files', 'Search for files by part of their name, including subfolders. Use this to answer where a named file is.', {
     name: text('Part of the file name'),
     folder: text('Where to search; their user folder if empty'),
   }, ['name']),
