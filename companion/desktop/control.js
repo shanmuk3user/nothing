@@ -352,6 +352,7 @@ $parts = Get-AllParts
 "Window: $where"
 $seen = @{}
 $used = 0
+$visible = @()
 foreach ($part in $parts) {
   if ($part.Cached.IsOffscreen) { continue }
   $type = $part.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', ''
@@ -366,6 +367,7 @@ foreach ($part in $parts) {
       $value = $pattern.Current.Value
       $writable = $writable -and -not $pattern.Current.IsReadOnly
     } elseif ($part.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { $value = $pattern.DocumentRange.GetText(2000) }
+    if ($value -and $value.Trim() -and -not ($visible -contains $value.Trim())) { $visible += $value.Trim() }
     if ($value -and $seen[$value.Trim()]) { continue } # the same words as the item around it
     if ($value -and $value.Trim() -ne $name) { $name = ("$($name.TrimEnd(':')): " + $value.Trim()) -replace '^: ', '' -replace '[ \t]+', ' ' }
     if (-not $writable) { $type = 'Text' }
@@ -377,6 +379,11 @@ foreach ($part in $parts) {
   if ($used + $line.Length -gt 2600) { '(more not shown)'; break }
   $used += $line.Length + 1
   $line
+}
+$visibleText = $visible -join ' | '
+if ($visibleText) {
+  if ($visibleText.Length -gt 1000) { $visibleText = $visibleText.Substring(0, 1000) + ' ...' }
+  "Visible text: $visibleText"
 }
 `;
 

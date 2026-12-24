@@ -51,7 +51,7 @@ const TOOLS = [
     name: text('The words on it, for example "Save"'),
     app: text('The program; empty for the window they were using'),
   }, ['name']),
-  tool('read_screen', 'Read what a program window shows right now.', {
+  tool('read_screen', 'Read what a program window shows right now. Its result includes a Visible text line; report that text accurately.', {
     app: text('The program; empty for the window they were using'),
   }, []),
   tool('run_powershell', 'Run a PowerShell command on their Windows PC and get its output. Use it for anything the other tools cannot do, such as changing settings or installing programs.', {
