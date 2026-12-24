@@ -379,7 +379,9 @@ foreach ($part in $parts) {
       $writable = $writable -and -not $pattern.Current.IsReadOnly
     } elseif ($part.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { $value = $pattern.DocumentRange.GetText(2000) }
     if ($value -and $value.Trim()) {
-      if (-not ($visible -contains $value.Trim())) { $visible += $value.Trim() }
+      $clean = $value.Trim()
+      if ($type -eq 'Edit' -and -not $writable -and $clean -eq $name) { continue }
+      if (-not ($visible -contains $clean)) { $visible += $clean }
       continue
     }
     if (-not $writable) { $type = 'Text' }
