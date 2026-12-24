@@ -199,6 +199,9 @@ test('a question left by closing is remembered until something else happens', ()
   const asked = { role: 'tool', tool_call_id: 'c', content: "Closed Calculator.\nnotepad did NOT close: it is asking whether to save the changes (buttons: Save, Don't Save, Cancel)." };
   const turn = [{ role: 'user', content: 'close notepad' }, asked, { role: 'assistant', content: 'Save it?' }];
   assert.deepEqual(pendingQuestion(turn), { program: 'notepad', buttons: "Save, Don't Save, Cancel" });
+  const refused = { role: 'tool', tool_call_id: 'refused', content: 'Not done: they did not allow it.' };
+  assert.deepEqual(pendingQuestion([...turn, refused]), { program: 'notepad', buttons: "Save, Don't Save, Cancel" });
+  assert.deepEqual(pendingQuestion([...turn, refused, { role: 'user', content: "don't save it" }]), { program: 'notepad', buttons: "Save, Don't Save, Cancel" });
   assert.equal(pendingQuestion([...turn, { role: 'user', content: 'hm' }, { role: 'tool', tool_call_id: 'd', content: 'Clicked "Save" in Notepad.' }]), null);
   assert.equal(pendingQuestion([...turn, ...[1, 2, 3].map(() => ({ role: 'user', content: 'chat' }))]), null);
   const sent = chatMessages({}, { history: [{ role: 'user', content: 'no', hint: questionHint({ program: 'notepad', buttons: 'Yes, No' }) }] }).at(-1);

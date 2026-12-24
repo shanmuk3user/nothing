@@ -250,8 +250,12 @@ export function pendingQuestion(history) {
     const { role, content, hidden } = history[i];
     if (role === 'user' && !hidden) turns++;
     if (role !== 'tool') continue;
-    const asking = String(content).match(/^(.+) did NOT close: it is asking [^(\n]*(?:\(buttons: (.+)\))?\.$/m);
-    return asking && { program: asking[1], buttons: asking[2] ?? '' };
+    const text = String(content);
+    const asking = text.match(/^(.+) did NOT close: it is asking [^(\n]*(?:\(buttons: (.+)\))?\.$/m);
+    if (asking) return { program: asking[1], buttons: asking[2] ?? '' };
+    // A refused click does not answer the window's question; keep the original hint.
+    if (/^Not done:/i.test(text)) continue;
+    return null;
   }
   return null;
 }
