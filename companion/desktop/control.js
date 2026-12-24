@@ -342,7 +342,8 @@ foreach ($i in 1..4) {
   $opened = $now | Where-Object { $_.Owned -and $_.Name -eq $target.Name -and $windows.Handle -notcontains $_.Handle } | Select-Object -First 1
   if ($gone -or $opened) { break }
 }
-"Clicked ""$($best.Name)"" in $where.$(if ($gone) { ' It has closed.' } elseif ($opened) { " Now ""$($opened.Title)"" is open, so it is not finished." })"
+$then = if ($gone) { ' It has closed.' } elseif ($opened) { " Now ""$($opened.Title)"" is open, so it is not finished." }
+"Clicked ""$($best.Name)"" in $where.$then"
 `;
 
 const READ = String.raw`

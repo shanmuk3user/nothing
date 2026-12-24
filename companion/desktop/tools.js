@@ -186,6 +186,16 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 // characters, and the screen control scripts are longer than that.
 const LOADER = Buffer.from('& ([scriptblock]::Create((New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)).ReadToEnd()))', 'utf16le').toString('base64');
 
+// PowerShell writes its errors to stderr as XML records, between other records such as progress.
+const XML = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+function plainErrors(stderr) {
+  return stderr.replace(/#< CLIXML[\s\S]*?(<\/Objs>|$)/g, (records) =>
+    [...records.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)]
+      .map(([, text]) => text.replace(/_x([0-9A-F]{4})_/g, (_, code) => String.fromCharCode(parseInt(code, 16))).replace(/&(\w+);/g, (all, name) => XML[name] ?? all))
+      .join(''),
+  );
+}
+
 function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
@@ -217,7 +227,7 @@ function powershell(command, env, { signal, timeout = 60000, cwd } = {}) {
     const done = (code) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      const clean = [output, errors.replace(/#< CLIXML[\s\S]*?(<\/Objs>|$)/g, '')].map((part) => part.trim()).filter(Boolean).join('\n');
+      const clean = [output, plainErrors(errors)].map((part) => part.trim()).filter(Boolean).join('\n');
       const body = clean.length > 2800 ? `${clean.slice(0, 2000)}\n…\n${clean.slice(-700)}` : clean;
       resolve([body || '(no output)', note, code ? `(exit code ${code})` : ''].filter(Boolean).join('\n'));
     };
