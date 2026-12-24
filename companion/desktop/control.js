@@ -401,7 +401,7 @@ if ($visibleText) {
   "Visible text: $visibleText"
   # A small chat model can overlook a labelled field after an earlier wrong answer. Put the
   # same text in a plain sentence too, so the answer follows the observation, not the old reply.
-  "The visible text in this window is \"$visibleText\"."
+  ('The visible text in this window is "{0}".' -f $visibleText)
 }
 $lines
 `;
