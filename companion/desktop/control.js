@@ -384,6 +384,7 @@ $visibleText = $visible -join ' | '
 if ($visibleText) {
   if ($visibleText.Length -gt 1000) { $visibleText = $visibleText.Substring(0, 1000) + ' ...' }
   "Visible text: $visibleText"
+  "IMPORTANT: The Visible text line is the exact text in the window. Quote it in your answer."
 }
 `;
 
