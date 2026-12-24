@@ -68,6 +68,8 @@ const wordsOf = (text) =>
 /** A delete whose target is everything in the current folder, directly or through a listing. */
 function deletesEverythingHere(text) {
   return text.split(/[;\r\n]+/).some((statement) => {
+    // These commands print text; a quoted example such as "rm *" is not a command to run.
+    if (/^(echo|write-output|write-host|out-host|out-string)\b/i.test(statement.trim())) return false;
     if (/\(\s*(get-childitem|gci|dir|ls)(\s+-\w+)*\s*\)\.delete\(/.test(statement)) return true;
     const parts = statement.split('|');
     return parts.some((part, index) => {
@@ -76,7 +78,16 @@ function deletesEverythingHere(text) {
       const words = wordsOf(part);
       if (!words.length || !LISTING.test(words[0]) || /\s-(filter|include|exclude)\b/.test(part)) return false;
       const named = words.slice(1).filter((word) => !word.startsWith('-') && !EVERYTHING.test(word));
-      return !named.length && parts.slice(index + 1).some(deletesIn);
+      const later = parts.slice(index + 1);
+      const deleteAt = later.findIndex(deletesIn);
+      if (deleteAt < 0) return false;
+      const between = later.slice(0, deleteAt);
+      // A filter or a row-limiting selection means this is not a wipe of everything listed.
+      const narrowed = between.some((stage) =>
+        /\b(where|where-object)\b/i.test(stage) ||
+        (/\b(select|select-object)\b/i.test(stage) && /\b(first|last|skip|unique|index)\b/i.test(stage)),
+      );
+      return !named.length && !narrowed;
     });
   });
 }

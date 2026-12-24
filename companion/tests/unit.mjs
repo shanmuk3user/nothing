@@ -111,6 +111,10 @@ test('deleting everything in the current folder asks, also without naming it', (
     'Get-ChildItem | Format-Table',
     'Remove-Item HKCU:\\Software\\SomeApp\\Settings',
     'echo *',
+    'echo "rm *"',
+    'Write-Output "remove-item *"',
+    'Get-ChildItem | Where-Object { $_.Name -eq "keep.txt" } | Remove-Item',
+    'Get-ChildItem | Select-Object -First 1 | Remove-Item',
     'Get-ChildItem .; Remove-Item C:\\temp\\x.txt',
   ]) assert.equal(isCatastrophic(command), false, command);
 });
