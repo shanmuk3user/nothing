@@ -349,12 +349,23 @@ $then = if ($gone) { ' It has closed.' } elseif ($opened) { " Now ""$($opened.Ti
 const READ = String.raw`
 if (-not $target) { 'No program window is open; only the desktop is showing.'; return }
 $parts = Get-AllParts
-"Window: $where"
+function Test-InStatusBar($element) {
+  try {
+    $current = $element
+    while ($current) {
+      if ($current.Current.ControlType.ProgrammaticName -eq 'ControlType.StatusBar') { return $true }
+      $current = $current.Current.Parent
+    }
+  } catch { }
+  return $false
+}
 $seen = @{}
 $used = 0
 $visible = @()
+$lines = @()
 foreach ($part in $parts) {
   if ($part.Cached.IsOffscreen) { continue }
+  if (Test-InStatusBar $part) { continue }
   $type = $part.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', ''
   if ('ScrollBar', 'Thumb', 'TitleBar', 'MenuBar', 'Separator' -contains $type) { continue }
   $name = ([string]$part.Cached.Name -replace '[ \t]+', ' ').Trim()
@@ -367,25 +378,27 @@ foreach ($part in $parts) {
       $value = $pattern.Current.Value
       $writable = $writable -and -not $pattern.Current.IsReadOnly
     } elseif ($part.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { $value = $pattern.DocumentRange.GetText(2000) }
-    if ($value -and $value.Trim() -and -not ($visible -contains $value.Trim())) { $visible += $value.Trim() }
-    if ($value -and $seen[$value.Trim()]) { continue } # the same words as the item around it
-    if ($value -and $value.Trim() -ne $name) { $name = ("$($name.TrimEnd(':')): " + $value.Trim()) -replace '^: ', '' -replace '[ \t]+', ' ' }
+    if ($value -and $value.Trim()) {
+      if (-not ($visible -contains $value.Trim())) { $visible += $value.Trim() }
+      continue
+    }
     if (-not $writable) { $type = 'Text' }
   }
   if (-not $name -or $seen[$name]) { continue }
   $seen[$name] = 1
   $line = switch ($type) { 'Button' { "[button] $name" } 'Hyperlink' { "[link] $name" } 'MenuItem' { "[menu] $name" } 'TabItem' { "[tab] $name" } 'Edit' { "[box] $name" } default { $name } }
   if ($line.Length -gt 1500) { $line = $line.Substring(0, 1500) + ' (cut)' }
-  if ($used + $line.Length -gt 2600) { '(more not shown)'; break }
+  if ($used + $line.Length -gt 2600) { $lines += '(more not shown)'; break }
   $used += $line.Length + 1
-  $line
+  $lines += $line
 }
+"Window: $where"
 $visibleText = $visible -join ' | '
 if ($visibleText) {
   if ($visibleText.Length -gt 1000) { $visibleText = $visibleText.Substring(0, 1000) + ' ...' }
   "Visible text: $visibleText"
-  "IMPORTANT: The Visible text line is the exact text in the window. Quote it in your answer."
 }
+$lines
 `;
 
 /** The script for each action. It reads what to do from COMPANION_APP, _TEXT, _KEYS and _NAME. */
