@@ -356,7 +356,15 @@ async function open(target, host) {
   if (!wanted) return 'Error: nothing to open.';
   // A site name is never looked up as a file: a file called "example.com" would be a program.
   if (isWebAddress(wanted)) {
-    const url = /^[a-z-]+:/i.test(wanted) ? wanted : `https://${wanted}`;
+    let url = /^[a-z-]+:/i.test(wanted) ? wanted : `https://${wanted}`;
+    // A model often leaves the words in a search URL unencoded. The browser needs a valid URL.
+    if (/\s/.test(url)) {
+      try {
+        url = new URL(url).toString();
+      } catch {
+        return `Error: that web address is not valid: ${wanted}`;
+      }
+    }
     await host.openExternal(url);
     return `Opened ${url} in their browser. You cannot see the page.`;
   }

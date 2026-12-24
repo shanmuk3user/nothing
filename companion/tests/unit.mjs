@@ -243,6 +243,15 @@ test('a file named without its folder is found where people keep things', async 
   assert.equal(siteFor('notepad'), null);
 });
 
+test('web searches with spaces become valid browser URLs', async () => {
+  const { runTool } = require('../desktop/tools.js');
+  const opened = [];
+  const host = { folders: { home: '/tmp' }, openExternal: async (url) => opened.push(url) };
+  const result = await runTool('open', { target: 'https://www.youtube.com/results?search_query=cheap flights' }, host);
+  assert.deepEqual(opened, ['https://www.youtube.com/results?search_query=cheap%20flights']);
+  assert.match(result, /cheap%20flights/);
+});
+
 test('walking, dancing and waving are recognised, and only when asked of it', () => {
   for (const text of [
     'go for a little walk', 'take a stroll', 'can you walk?', 'walk around', 'Nova, go for a walk', 'please walk around the desktop',
